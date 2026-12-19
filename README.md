@@ -69,3 +69,15 @@ How we will measure quality, tokens, safety and speed against other tools for ag
 2. TLS 1.3, so that real sites open.
 3. A mode for agents (MCP), so Claude Code can use it as a tool.
 4. Contracts: never aborts, always ends, and no character that the input hides reaches the output.
+
+## License
+The code is under the [GNU Affero General Public License, version 3](LICENSE) only (`AGPL-3.0-only`). You may use,
+change and share it. If you change it and share it, or let others use it over a network, you have to publish your
+changes under the same license.
+
+- **A commercial license**, without the AGPL's conditions, is available for those who can't meet them: open an issue.
+- **The name** "lector" is not covered by the license. A changed version that is shared or offered as a service should
+  use another name.
+- **Contributions** are welcome. So that the project can keep offering a commercial license, outside code is accepted
+  under a contributor agreement, which will be published here before the first one is merged.
+- The built program includes Rattle's standard library, which is under the Apache License 2.0.

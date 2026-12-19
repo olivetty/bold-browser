@@ -1,3 +1,6 @@
+// Copyright 2026 olivetty (https://github.com/olivetty)
+// SPDX-License-Identifier: AGPL-3.0-only
+
 //! lector: reads an HTML page on standard input and writes Markdown for an AI agent.
 //!
 //! Usage: `lector [-v] [URL] < page.html > page.md`. The URL makes links absolute; `-v` prints counts on
