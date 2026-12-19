@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+-- The goals left by calls into std::os::linux (unix.rs), whose contracts ask for checked arguments.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

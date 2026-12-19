@@ -24,6 +24,8 @@ bazel build //:lector
 bazel-bin/lector https://en.wikipedia.org/wiki/Romania          # fetch and convert
 bazel-bin/lector --stdin https://example.com/ < page.html       # convert a saved page
 bazel-bin/lector --selftest                                     # the cryptography against published test vectors
+bazel-bin/lector --window https://en.wikipedia.org/wiki/Romania # read it in a window that lector draws (X11)
+bazel-bin/lector --snapshot page.ppm https://example.com/       # the first screen as a picture, with no window
 ```
 
 `-v` prints timings and counts on standard error. `//:lector_fast` is the same source, unproved, at O3, only to
@@ -108,6 +110,38 @@ Peak memory on Wikipedia: 6.2 MB (html2text: 17 MB). The proved and the O3 build
 nine test pages. html2text writes plain text, not Markdown, so it is a reference for speed, not for the same job.
 
 How we will measure quality, tokens, safety and speed against other tools for agents: [BENCHMARK.md](BENCHMARK.md).
+
+## A window of its own (experiment)
+`lector --window URL` shows a page as an agent gets it, in a window with no toolkit and no browser engine. lector
+speaks the X11 protocol itself over the X server's Unix socket (`src/x11.rs`, no Xlib, XCB, GTK or Qt), reads the
+system's TrueType fonts itself (`src/font.rs`), lays out the Markdown (`src/text.rs`) and draws every letter. Scroll
+with the wheel or the keys, click a link to follow it, BackSpace to go back. None of this existed in Rattle, so
+each piece follows a published source, read first: [docs/WINDOW.md](docs/WINDOW.md) says which source settled what
+(the OpenType specification, Apple's TrueType manual, ttf-parser, the font-rs rasterizer, FreeType's notes on
+blending, the X11 protocol).
+
+Measured on 2026-12-19, on GNOME with Wayland (XWayland, 2× scale, window 1152x2448), proved build:
+
+| What | Measured |
+|---|---|
+| Reading the five fonts | 0.9 to 1.1 ms |
+| Laying out a page | 0.6 ms (HN) to 21 ms (Wikipedia's Romania, 220,000 px tall, 2,083 links) |
+| First frame on the server, page already in memory | 49 ms on Wikipedia |
+| A full frame, drawn and sent | 15.9 ms |
+| A step of the wheel (144 px): the window copied onto itself, a strip drawn and sent | 0.74 ms on Wikipedia, 100 steps |
+| Following a link on MDN: fetch, convert, lay out, draw | 370 ms fetch, 0.6 ms layout, 3.9 ms drawing |
+| Back | 7.2 ms, at the same place on the page |
+| Peak memory | 46 MB on Wikipedia, 31 MB on MDN |
+| Binary | 677 KB, static |
+
+The scroll and link timings come from `LECTOR_BENCH=N`, which scrolls the window by itself and, with
+`LECTOR_BENCH_CLICK=1`, follows the first link in view through the same hit test a click uses; no input is faked.
+The Markdown of the eight saved pages is byte-identical to before. What it cannot do yet: kerning (Noto keeps it in
+`GPOS`), Chinese, Japanese and Korean (no TrueType font for them on this system), images, selecting and copying text.
+
+Native Wayland is not possible yet: Rattle's standard library cannot pass a file descriptor over a socket and has
+no `mmap`. The three calls into Linux that open the socket leave proof goals (that the socket's type is allowed
+and that the address has the length given), which the default tactic in `proofs/Lib.antt` answers.
 
 ## Next steps
 1. Check the server's certificate: X.509, RSA and ECDSA signatures, the system's root certificates.

@@ -17,10 +17,15 @@ use std::io::{Read, Write};
 
 mod aes;
 mod chacha;
+mod font;
 mod http;
 mod selftest;
 mod sha256;
+mod text;
 mod tls;
+mod unix;
+mod window;
+mod x11;
 mod x25519;
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1453,14 +1458,35 @@ fn convert(s: &[u8], base_in: &[u8]) -> Converted {
     Converted { page, tokens: toks.len(), links: c.urls.len(), stats: c.stats }
 }
 
+/// A page as lector shows it: fetched, and turned into Markdown unless it is already text. Also the address it
+/// ended at, after redirects.
+fn load(address: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let mut timing = http::Timing { connect_ms: 0.0, handshake_ms: 0.0, transfer_ms: 0.0, bytes: 0, suite: 0, redirects: 0 };
+    let response = http::get(address, &mut timing)?;
+    let ct = response.content_type.as_slice();
+    let plain = starts_ci(ct, 0, b"text/plain") || starts_ci(ct, 0, b"text/markdown");
+    let mut page = if plain { response.body } else { convert(&response.body, &response.url).page };
+    if response.status != 200 {
+        let mut note = format!("> The server answered with status {}.\n\n", response.status).into_bytes();
+        note.extend_from_slice(&page);
+        page = note;
+    }
+    Ok((page, response.url))
+}
+
 const USAGE: &str = "usage: lector [-v] URL                 fetch a page and print it as Markdown
        lector [-v] --stdin [URL] < page.html   convert a saved page (URL makes links absolute)
-       lector --selftest                       check the cryptography against published test vectors";
+       lector --selftest                       check the cryptography against published test vectors
+       lector --window [URL]                   read pages in a window that lector draws itself (X11)
+       lector --snapshot OUT.ppm [--stdin] [URL]   draw the page's first screen to a picture, with no window";
 
 fn main() -> std::io::Result<()> {
     let mut verbose = false;
     let mut from_stdin = false;
     let mut selftest = false;
+    let mut open_window = false;
+    let mut snapshot: Option<String> = None;
+    let mut want_snapshot = false;
     let mut address = Vec::new();
     let mut args = std::env::args();
     args.next();
@@ -1472,6 +1498,12 @@ fn main() -> std::io::Result<()> {
             from_stdin = true;
         } else if is(a, b"--selftest") {
             selftest = true;
+        } else if is(a, b"--window") {
+            open_window = true;
+        } else if is(a, b"--snapshot") {
+            want_snapshot = true;
+        } else if want_snapshot && snapshot.is_none() {
+            snapshot = Some(arg);
         } else if is(a, b"-h") || is(a, b"--help") {
             println!("{}", USAGE);
             return Ok(());
@@ -1484,6 +1516,13 @@ fn main() -> std::io::Result<()> {
             return Ok(());
         }
         std::process::exit(1);
+    }
+    if open_window && !from_stdin {
+        if let Err(e) = window::run(address, None) {
+            eprintln!("lector: {}", e);
+            std::process::exit(1);
+        }
+        return Ok(());
     }
     if !from_stdin && address.is_empty() {
         eprintln!("{}", USAGE);
@@ -1521,6 +1560,45 @@ fn main() -> std::io::Result<()> {
         convert(&input, &base)
     };
     let convert_ms = convert_start.elapsed().as_secs_f64() * 1000.0;
+
+    if open_window {
+        if let Err(e) = window::run(base, Some(converted.page)) {
+            eprintln!("lector: {}", e);
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    if let Some(path) = snapshot {
+        let fonts_start = std::time::Instant::now();
+        let fonts = match text::load_fonts() {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("lector: {}", e);
+                std::process::exit(1);
+            }
+        };
+        let fonts_ms = fonts_start.elapsed().as_secs_f64() * 1000.0;
+        let scale = match std::env::var("LECTOR_SCALE") {
+            Ok(v) => v.parse::<f32>().unwrap_or(2.0),
+            Err(_) => 2.0,
+        };
+        let layout_start = std::time::Instant::now();
+        let mut page = text::Page::new(fonts, converted.page, 1152, scale);
+        let layout_ms = layout_start.elapsed().as_secs_f64() * 1000.0;
+        let paint_start = std::time::Instant::now();
+        let picture = text::snapshot(&mut page, 1152, 2400);
+        let paint_ms = paint_start.elapsed().as_secs_f64() * 1000.0;
+        let again_start = std::time::Instant::now();
+        let _ = text::snapshot(&mut page, 1152, 2400);
+        let again_ms = again_start.elapsed().as_secs_f64() * 1000.0;
+        std::fs::write(&path, &picture)?;
+        eprintln!(
+            "lector: fonts {:.1} ms, layout {:.1} ms ({} px tall, {} links), first paint {:.1} ms ({} different letters drawn), cached paint {:.1} ms",
+            fonts_ms, layout_ms, page.height, page.urls.len(), paint_ms, page.cached_glyphs(), again_ms
+        );
+        return Ok(());
+    }
 
     let mut stdout = std::io::stdout();
     stdout.write_all(&converted.page)?;
