@@ -4,9 +4,10 @@
 //! HTTP/1.1 GET over TCP or TLS, with redirects followed.
 
 use std::io::{Read, Write};
-use std::net::TcpStream;
-use std::time::Instant;
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant};
 
+use crate::gzip;
 use crate::tls;
 
 pub struct Url {
@@ -107,6 +108,8 @@ pub struct Timing {
     pub transfer_ms: f64,
     pub bytes: usize,
     pub suite: u16,
+    /// The TLS version, key exchange and cipher, for -v.
+    pub tls: String,
     pub redirects: usize,
 }
 
@@ -192,7 +195,130 @@ fn ms(since: &Instant) -> f64 {
 }
 
 /// One request, no redirects. The raw status, headers and body.
-fn request(url: &Url, timing: &mut Timing) -> Result<Vec<u8>, String> {
+/// Whether an address belongs to the public internet: not this computer, not a private or shared network, not a
+/// link-local, documentation, benchmarking, multicast or reserved range. The ranges are those that IANA's
+/// special-purpose registries mark not globally reachable (IPv4 updated 2026-12-08, IPv6 2025-10-09); the IETF
+/// blocks 192.0.0.0/24 and 2001::/23 are refused whole, though a few anycast services in them are reachable, since
+/// none serves web pages. An agent's tool must not be turned against the machine it runs on or the network around
+/// it.
+pub fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => public_v4(v4.octets()),
+        IpAddr::V6(v6) => {
+            let o = v6.octets();
+            let s = v6.segments();
+            // IPv4 written as IPv6 (::ffff:a.b.c.d, ::a.b.c.d, 64:ff9b::a.b.c.d) is judged as the IPv4 address.
+            let mapped = s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && (s[5] == 0xffff || s[5] == 0);
+            let nat64 = s[0] == 0x64 && s[1] == 0xff9b && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0;
+            if mapped || nat64 {
+                return public_v4([o[12], o[13], o[14], o[15]]);
+            }
+            if s[0] == 0x2002 {
+                return public_v4([o[2], o[3], o[4], o[5]]); // 6to4 carries an IPv4 address
+            }
+            if s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1 {
+                return false; // 64:ff9b:1::/48, NAT64 for local use
+            }
+            if s[0] == 0x100 && s[1] == 0 && s[2] == 0 && s[3] <= 1 {
+                return false; // 100::/64 discard-only, 100:0:0:1::/64 dummy
+            }
+            if s[0] == 0x3fff && (s[1] & 0xf000) == 0 {
+                return false; // 3fff::/20, documentation
+            }
+            if s[0] == 0x5f00 {
+                return false; // 5f00::/16, segment routing
+            }
+            if (o[0] & 0xfe) == 0xfc {
+                return false; // fc00::/7, unique local
+            }
+            if o[0] == 0xfe && (o[1] & 0xc0) == 0x80 {
+                return false; // fe80::/10, link-local
+            }
+            if o[0] == 0xff {
+                return false; // multicast
+            }
+            if s[0] == 0x2001 && s[1] == 0x0db8 {
+                return false; // documentation
+            }
+            if s[0] == 0x2001 && s[1] < 0x200 {
+                return false; // 2001::/23, IETF protocol assignments
+            }
+            true
+        }
+    }
+}
+
+fn public_v4(o: [u8; 4]) -> bool {
+    let (a, b, c) = (o[0], o[1], o[2]);
+    !(a == 0
+        || a == 10
+        || a == 127
+        || a >= 224
+        || (a == 100 && b >= 64 && b < 128)
+        || (a == 169 && b == 254)
+        || (a == 172 && b >= 16 && b < 32)
+        || (a == 192 && b == 168)
+        || (a == 192 && b == 0 && (c == 0 || c == 2))
+        || (a == 192 && b == 88 && c == 99)
+        || (a == 198 && (b == 18 || b == 19))
+        || (a == 198 && b == 51 && c == 100)
+        || (a == 203 && b == 0 && c == 113))
+}
+
+/// The addresses of a host that lector may connect to, in the resolver's order. With `public_only`, only public
+/// addresses are kept, and lector connects to those very addresses, so that a second lookup cannot give another (DNS
+/// rebinding).
+fn addresses_of(url: &Url, public_only: bool) -> Result<Vec<SocketAddr>, String> {
+    let all = match (url.host.as_str(), url.port).to_socket_addrs() {
+        Ok(a) => a,
+        Err(e) => return Err(format!("cannot find the address of {}: {}", url.host, e)),
+    };
+    let mut usable = Vec::new();
+    let mut refused: Option<SocketAddr> = None;
+    for address in all {
+        if !public_only || is_public(address.ip()) {
+            usable.push(address);
+        } else if refused.is_none() {
+            refused = Some(address);
+        }
+    }
+    if !usable.is_empty() {
+        return Ok(usable);
+    }
+    match refused {
+        Some(a) => Err(format!(
+            "refused: {} is at {}, which is not a public address (start lector with --allow-private to read it)",
+            url.host,
+            a.ip()
+        )),
+        None => Err(format!("cannot find the address of {}", url.host)),
+    }
+}
+
+/// lector's own name, and a preference for Markdown and plain text. Sent with LECTOR_IDENTITY=lector.
+const LECTOR_HEADERS: &[u8] = b"\r\nUser-Agent: lector/0.1 (+https://github.com/olivetty/lector)\r\n\
+Accept: text/html, text/markdown;q=0.9, text/plain;q=0.8, */*;q=0.5\r\n\
+Accept-Encoding: gzip, deflate\r\nConnection: close\r\n\r\n";
+
+/// The headers of Chrome 159 on Linux opening a page, in its order, as captured from Google Chrome 159.0.8154.58 by a
+/// local server (docs/CHROME.md). Two differ until lector has them: Connection (Chrome keeps the connection open) and
+/// Accept-Encoding (Chrome also asks for br and zstd, which lector cannot unpack yet).
+const CHROME_HEADERS: &[u8] = b"\r\nConnection: close\r\n\
+sec-ch-ua: \"Google Chrome\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"159\"\r\n\
+sec-ch-ua-mobile: ?0\r\n\
+sec-ch-ua-platform: \"Linux\"\r\n\
+Upgrade-Insecure-Requests: 1\r\n\
+User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36\r\n\
+Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,\
+application/signed-exchange;v=b3;q=0.7\r\n\
+Sec-Fetch-Site: none\r\n\
+Sec-Fetch-Mode: navigate\r\n\
+Sec-Fetch-User: ?1\r\n\
+Sec-Fetch-Dest: document\r\n\
+Accept-Encoding: gzip, deflate\r\n\
+Accept-Language: en-US,en;q=0.9\r\n\r\n";
+
+fn request(url: &Url, timing: &mut Timing, public_only: bool) -> Result<Vec<u8>, String> {
     let mut req = Vec::new();
     req.extend_from_slice(b"GET ");
     req.extend_from_slice(url.path.as_bytes());
@@ -201,17 +327,33 @@ fn request(url: &Url, timing: &mut Timing) -> Result<Vec<u8>, String> {
     if (url.https && url.port != 443) || (!url.https && url.port != 80) {
         req.extend_from_slice(format!(":{}", url.port).as_bytes());
     }
-    req.extend_from_slice(
-        b"\r\nUser-Agent: lector/0.1 (+https://github.com/olivetty/lector)\r\n\
-Accept: text/html, text/markdown;q=0.9, text/plain;q=0.8, */*;q=0.5\r\n\
-Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
-    );
+    if std::env::var("LECTOR_IDENTITY").map(|v| v == "lector").unwrap_or(false) {
+        req.extend_from_slice(LECTOR_HEADERS);
+    } else {
+        req.extend_from_slice(CHROME_HEADERS);
+    }
 
     let start = Instant::now();
-    let tcp = match TcpStream::connect((url.host.as_str(), url.port)) {
-        Ok(t) => t,
-        Err(e) => return Err(format!("cannot connect to {}:{}: {}", url.host, url.port, e)),
+    // Each address in turn, as browsers do: on a machine without an IPv6 route, an IPv6 address fails at once and
+    // the next one is tried.
+    let mut tcp: Option<TcpStream> = None;
+    let mut failure = String::new();
+    for address in addresses_of(url, public_only)? {
+        match TcpStream::connect_timeout(&address, Duration::from_secs(10)) {
+            Ok(t) => {
+                tcp = Some(t);
+                break;
+            }
+            Err(e) => failure = format!("{} ({})", e, address.ip()),
+        }
+    }
+    let tcp = match tcp {
+        Some(t) => t,
+        None => return Err(format!("cannot connect to {}:{}: {}", url.host, url.port, failure)),
     };
+    // A server that stops answering ends the read after 30 seconds instead of holding lector forever.
+    let _ = tcp.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = tcp.set_write_timeout(Some(Duration::from_secs(30)));
     timing.connect_ms += ms(&start);
     let mut raw = Vec::new();
     if url.https {
@@ -219,6 +361,7 @@ Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
         let mut t = tls::connect(&url.host, tcp)?;
         timing.handshake_ms += ms(&start);
         timing.suite = t.suite;
+        timing.tls = t.describe();
         let start = Instant::now();
         t.write_all(&req)?;
         t.read_to_end(&mut raw)?;
@@ -230,7 +373,7 @@ Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
             return Err(format!("writing to the server failed: {}", e));
         }
         if let Err(e) = tcp.read_to_end(&mut raw) {
-            return Err(format!("reading from the server failed: {}", e));
+            return Err(tls::read_error(&e));
         }
         timing.transfer_ms += ms(&start);
     }
@@ -243,11 +386,13 @@ fn join(base: &[u8], location: &[u8]) -> Vec<u8> {
     crate::resolve(base, location)
 }
 
-pub fn get(address: &[u8], timing: &mut Timing) -> Result<Response, String> {
+/// Fetches `address`, following redirects. With `public_only`, every address it would connect to, the first and
+/// each redirect's, must be public (`is_public`).
+pub fn get(address: &[u8], timing: &mut Timing, public_only: bool) -> Result<Response, String> {
     let mut current = address.to_vec();
     loop {
         let url = parse_url(&current)?;
-        let raw = request(&url, timing)?;
+        let raw = request(&url, timing, public_only)?;
         let head_end = match find(&raw, b"\r\n\r\n") {
             Some(e) => e,
             None => return Err(String::from("the server's answer has no complete header")),
@@ -315,9 +460,6 @@ pub fn get(address: &[u8], timing: &mut Timing) -> Result<Response, String> {
             current = join(&current, &location);
             continue;
         }
-        if !encoding.is_empty() && !starts_ci(&encoding, b"identity") {
-            return Err(format!("the server sent a compressed body ({}), which lector cannot read yet", text(&encoding)));
-        }
         let body = if chunked {
             dechunk(rest)?
         } else {
@@ -330,6 +472,15 @@ pub fn get(address: &[u8], timing: &mut Timing) -> Result<Response, String> {
                 }
                 None => rest.to_vec(),
             }
+        };
+        let body = if encoding.is_empty() || starts_ci(&encoding, b"identity") {
+            body
+        } else if starts_ci(&encoding, b"gzip") || starts_ci(&encoding, b"x-gzip") {
+            gzip::gunzip(&body)?
+        } else if starts_ci(&encoding, b"deflate") {
+            gzip::undeflate(&body)?
+        } else {
+            return Err(format!("the server sent a body compressed as {}, which lector did not ask for", text(&encoding)));
         };
         return Ok(Response { url: current, status, content_type, body });
     }

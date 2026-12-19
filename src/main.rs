@@ -19,6 +19,9 @@ mod aes;
 mod chacha;
 mod font;
 mod http;
+mod gzip;
+mod mcp;
+mod p256;
 mod selftest;
 mod sha256;
 mod text;
@@ -1309,6 +1312,10 @@ struct Converted {
     tokens: usize,
     links: usize,
     stats: Stats,
+    /// Where the list of numbered links begins in `page`: before it are the header and the text.
+    text_end: usize,
+    /// The numbered links: `[n]` in the text is `urls[n - 1]`.
+    urls: Vec<Vec<u8>>,
 }
 
 /// The Markdown for the page `s`, whose address is `base` (empty if unknown).
@@ -1443,6 +1450,7 @@ fn convert(s: &[u8], base_in: &[u8]) -> Converted {
     }
     page.extend_from_slice(&c.out[..end]);
     page.push(b'\n');
+    let text_end = page.len();
     if !c.urls.is_empty() {
         page.push(b'\n');
         let mut k = 0;
@@ -1455,30 +1463,69 @@ fn convert(s: &[u8], base_in: &[u8]) -> Converted {
             k += 1;
         }
     }
-    Converted { page, tokens: toks.len(), links: c.urls.len(), stats: c.stats }
+    let links = c.urls.len();
+    let urls = std::mem::replace(&mut c.urls, Vec::new());
+    Converted { page, tokens: toks.len(), links, stats: c.stats, text_end, urls }
 }
 
 /// A page as lector shows it: fetched, and turned into Markdown unless it is already text. Also the address it
 /// ended at, after redirects.
 fn load(address: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let mut timing = http::Timing { connect_ms: 0.0, handshake_ms: 0.0, transfer_ms: 0.0, bytes: 0, suite: 0, redirects: 0 };
-    let response = http::get(address, &mut timing)?;
+    let p = fetch(address, false)?;
+    let mut page = p.text;
+    if !p.urls.is_empty() {
+        page.push(b'\n');
+        let mut k = 0;
+        while k < p.urls.len() {
+            page.push(b'[');
+            push_num(&mut page, k + 1);
+            page.extend_from_slice(b"]: ");
+            page.extend_from_slice(&p.urls[k]);
+            page.push(b'\n');
+            k += 1;
+        }
+    }
+    Ok((page, p.url))
+}
+
+/// A page as an agent gets it: the header and the text, apart from the numbered links they point to.
+struct Fetched {
+    text: Vec<u8>,
+    urls: Vec<Vec<u8>>,
+    url: Vec<u8>,
+    status: u16,
+    bytes: usize,
+}
+
+/// Fetches a page and turns it into Markdown unless it is already text. With `public_only`, addresses that are not
+/// on the public internet are refused.
+fn fetch(address: &[u8], public_only: bool) -> Result<Fetched, String> {
+    let mut timing = http::Timing { connect_ms: 0.0, handshake_ms: 0.0, transfer_ms: 0.0, bytes: 0, suite: 0, tls: String::new(), redirects: 0 };
+    let response = http::get(address, &mut timing, public_only)?;
     let ct = response.content_type.as_slice();
     let plain = starts_ci(ct, 0, b"text/plain") || starts_ci(ct, 0, b"text/markdown");
-    let mut page = if plain { response.body } else { convert(&response.body, &response.url).page };
+    let (mut text, urls) = if plain {
+        (response.body, Vec::new())
+    } else {
+        let mut c = convert(&response.body, &response.url);
+        c.page.truncate(c.text_end);
+        (c.page, c.urls)
+    };
     if response.status != 200 {
         let mut note = format!("> The server answered with status {}.\n\n", response.status).into_bytes();
-        note.extend_from_slice(&page);
-        page = note;
+        note.extend_from_slice(&text);
+        text = note;
     }
-    Ok((page, response.url))
+    Ok(Fetched { text, urls, url: response.url, status: response.status, bytes: timing.bytes })
 }
 
 const USAGE: &str = "usage: lector [-v] URL                 fetch a page and print it as Markdown
        lector [-v] --stdin [URL] < page.html   convert a saved page (URL makes links absolute)
+       lector --mcp [--allow-private]          serve the tool `read` to AI agents over MCP (stdin and stdout)
        lector --selftest                       check the cryptography against published test vectors
        lector --window [URL]                   read pages in a window that lector draws itself (X11)
-       lector --snapshot OUT.ppm [--stdin] [URL]   draw the page's first screen to a picture, with no window";
+       lector --snapshot OUT.ppm [--stdin] [URL]   draw the page's first screen to a picture, with no window
+       tools/dev.sh [URL]                      develop: one window that each new build takes over";
 
 fn main() -> std::io::Result<()> {
     let mut verbose = false;
@@ -1487,6 +1534,12 @@ fn main() -> std::io::Result<()> {
     let mut open_window = false;
     let mut snapshot: Option<String> = None;
     let mut want_snapshot = false;
+    let mut hold: Option<String> = None;
+    let mut want_hold = false;
+    let mut into: Option<String> = None;
+    let mut want_into = false;
+    let mut mcp = false;
+    let mut allow_private = false;
     let mut address = Vec::new();
     let mut args = std::env::args();
     args.next();
@@ -1502,8 +1555,21 @@ fn main() -> std::io::Result<()> {
             open_window = true;
         } else if is(a, b"--snapshot") {
             want_snapshot = true;
+        } else if is(a, b"--mcp") {
+            mcp = true;
+        } else if is(a, b"--allow-private") {
+            allow_private = true;
+        } else if is(a, b"--hold") {
+            want_hold = true;
+        } else if is(a, b"--into") {
+            want_into = true;
+            open_window = true;
         } else if want_snapshot && snapshot.is_none() {
             snapshot = Some(arg);
+        } else if want_hold && hold.is_none() {
+            hold = Some(arg);
+        } else if want_into && into.is_none() {
+            into = Some(arg);
         } else if is(a, b"-h") || is(a, b"--help") {
             println!("{}", USAGE);
             return Ok(());
@@ -1517,8 +1583,18 @@ fn main() -> std::io::Result<()> {
         }
         std::process::exit(1);
     }
+    if mcp {
+        return mcp::serve(!allow_private);
+    }
+    if let Some(dir) = hold {
+        if let Err(e) = window::hold(&dir) {
+            eprintln!("lector: {}", e);
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if open_window && !from_stdin {
-        if let Err(e) = window::run(address, None) {
+        if let Err(e) = window::run(address, None, into) {
             eprintln!("lector: {}", e);
             std::process::exit(1);
         }
@@ -1532,12 +1608,12 @@ fn main() -> std::io::Result<()> {
     let started = std::time::Instant::now();
     let mut input = Vec::new();
     let mut base = address.clone();
-    let mut timing = http::Timing { connect_ms: 0.0, handshake_ms: 0.0, transfer_ms: 0.0, bytes: 0, suite: 0, redirects: 0 };
+    let mut timing = http::Timing { connect_ms: 0.0, handshake_ms: 0.0, transfer_ms: 0.0, bytes: 0, suite: 0, tls: String::new(), redirects: 0 };
     let mut plain_text = false;
     if from_stdin {
         std::io::stdin().read_to_end(&mut input)?;
     } else {
-        let response = match http::get(&address, &mut timing) {
+        let response = match http::get(&address, &mut timing, false) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("lector: {}", e);
@@ -1555,14 +1631,14 @@ fn main() -> std::io::Result<()> {
 
     let convert_start = std::time::Instant::now();
     let converted = if plain_text {
-        Converted { page: input.clone(), tokens: 0, links: 0, stats: Stats::default() }
+        Converted { page: input.clone(), tokens: 0, links: 0, stats: Stats::default(), text_end: input.len(), urls: Vec::new() }
     } else {
         convert(&input, &base)
     };
     let convert_ms = convert_start.elapsed().as_secs_f64() * 1000.0;
 
     if open_window {
-        if let Err(e) = window::run(base, Some(converted.page)) {
+        if let Err(e) = window::run(base, Some(converted.page), into) {
             eprintln!("lector: {}", e);
             std::process::exit(1);
         }
@@ -1606,13 +1682,7 @@ fn main() -> std::io::Result<()> {
 
     if verbose {
         if !from_stdin {
-            let suite = if timing.suite == tls::CHACHA20_POLY1305 {
-                "TLS 1.3, X25519, ChaCha20-Poly1305"
-            } else if timing.suite == tls::AES_128_GCM {
-                "TLS 1.3, X25519, AES-128-GCM"
-            } else {
-                "plain HTTP"
-            };
+            let suite = if timing.suite != 0 { timing.tls.clone() } else { String::from("plain HTTP") };
             eprintln!(
                 "lector: {} | connect {:.1} ms, handshake {:.1} ms, download {:.1} ms ({} bytes), {} redirects",
                 suite, timing.connect_ms, timing.handshake_ms, timing.transfer_ms, timing.bytes, timing.redirects

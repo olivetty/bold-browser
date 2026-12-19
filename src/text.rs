@@ -792,8 +792,54 @@ impl Page {
         None
     }
 
+    /// Draws one line of text in the monospaced font at `x`, `baseline` (window pixels), within rows `y0` to `y1`:
+    /// for the bar of measurements. Gives where the text ends.
+    pub fn label(&mut self, frame: &mut [u8], width: usize, y0: usize, y1: usize, x: f32, baseline: i32, text: &[u8], size: f32, color: [u8; 3]) -> f32 {
+        let mut pen = x;
+        let mut i = 0;
+        while i < text.len() {
+            let (cp, len) = crate::utf8(text, i, text.len());
+            i += if len == 0 { 1 } else { len };
+            let mut font = MONO;
+            let mut gid = self.fonts[MONO as usize].glyph_index(cp);
+            if gid == 0 {
+                let other = self.fonts[FALLBACK as usize].glyph_index(cp);
+                if other != 0 {
+                    font = FALLBACK;
+                    gid = other;
+                }
+            }
+            let whole = pen.floor();
+            let quarter = ((pen - whole) * 4.0) as u64 & 3;
+            let size_key = (size * 4.0).round() as u64 & 0xffff;
+            let key = ((gid as u64) << 32) | (size_key << 16) | ((font as u64) << 8) | quarter;
+            if !self.cache.contains_key(&key) {
+                let made = self.fonts[font as usize].rasterize(gid, size, quarter as f32 / 4.0);
+                self.cache.insert(key, made);
+            }
+            if let Some(glyph) = self.cache.get(&key) {
+                draw(frame, width, y0, y1, glyph, whole as i32, baseline, color);
+            }
+            pen += self.fonts[font as usize].advance(gid, size);
+        }
+        pen
+    }
+
     pub fn cached_glyphs(&self) -> usize {
         self.cache.len()
+    }
+}
+
+/// Fills rows `y0` to `y1` of the frame with one color.
+pub fn fill(frame: &mut [u8], width: usize, y0: usize, y1: usize, color: [u8; 3]) {
+    let mut o = y0 * width * 4;
+    let end = y1 * width * 4;
+    while o < end {
+        frame[o] = color[2];
+        frame[o + 1] = color[1];
+        frame[o + 2] = color[0];
+        frame[o + 3] = 0;
+        o += 4;
     }
 }
 

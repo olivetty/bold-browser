@@ -3,8 +3,8 @@
 A web reader for AI agents, written in [Rattle](https://github.com/anthropics/rattle). It gives an agent the text of a
 page as Markdown, fast, with fewer tokens, and without the text that the page hides from people.
 
-**Status: step 2.** lector fetches a page itself, over HTTPS with its own TLS 1.3 written in Rattle (no OpenSSL, no
-C), and converts it. One static binary of about 520 KB. **It does not check the server's certificate yet:** see
+**Status: step 2.** lector fetches a page itself, over HTTPS with its own TLS 1.3 (and TLS 1.2 for servers that speak
+nothing newer) written in Rattle (no OpenSSL, no C), and converts it. One static binary of about 830 KB. **It does not check the server's certificate yet:** see
 Security below.
 
 Output: the title, the text, headings, lists, code blocks, tables, and links numbered `[text][n]` with their addresses
@@ -26,6 +26,8 @@ bazel-bin/lector --stdin https://example.com/ < page.html       # convert a save
 bazel-bin/lector --selftest                                     # the cryptography against published test vectors
 bazel-bin/lector --window https://en.wikipedia.org/wiki/Romania # read it in a window that lector draws (X11)
 bazel-bin/lector --snapshot page.ppm https://example.com/       # the first screen as a picture, with no window
+tools/dev.sh https://example.com/                               # develop: each new build takes the same window over
+bazel-bin/lector --mcp                                          # a tool for agents, over MCP (see below)
 ```
 
 `-v` prints timings and counts on standard error. `//:lector_fast` is the same source, unproved, at O3, only to
@@ -56,9 +58,11 @@ passes the other five on, the invisible sentence included.
 - Input is taken as UTF-8.
 
 ## Security: what the TLS does and does not do
-Written from RFC 8446 (TLS 1.3), RFC 7748 (X25519), RFC 8439 (ChaCha20-Poly1305), FIPS 197 and SP 800-38D (AES-GCM),
-FIPS 180-4 (SHA-256), RFC 2104 and 5869 (HMAC, HKDF). `lector --selftest` checks every primitive against the test
-vectors published with those standards (19 of 19 pass).
+Written from RFC 8446 (TLS 1.3), RFC 5246, 8422, 7627, 5288, 7905 and 5746 (TLS 1.2 with ECDHE, the extended master
+secret and AEAD only), RFC 7748 (X25519), RFC 5903 and NIST SP 800-56A (P-256), RFC 8439 (ChaCha20-Poly1305), FIPS 197
+and SP 800-38D (AES-GCM), FIPS 180-4 (SHA-256), RFC 2104 and 5869 (HMAC, HKDF). `lector --selftest` checks every
+primitive against the test vectors published with those standards (26 of 26 pass). docs/TLS12.md has the sources and
+the measurements of the TLS 1.2 and P-256 step.
 
 - **It encrypts, and it checks the handshake:** a record that was changed is refused, and the server's Finished
   message must match the whole handshake.
@@ -66,10 +70,16 @@ vectors published with those standards (19 of 19 pass).
   the network path could stand in for it and serve another page. Checking the certificate chain (X.509, RSA and
   ECDSA signatures, the system's root certificates) is the next step. Until then, do not use lector where a forged
   page would do harm.
+- **With TLS 1.2 the server also signs its key exchange**, and that signature is not checked either: the same gap as
+  the certificate, closed by the same step. A TLS 1.2 answer from a server that marks it as a downgrade from TLS 1.3
+  (RFC 8446, 4.1.3) is refused.
 - **AES is not constant time** (its S-box lookups depend on the key and data). lector offers ChaCha20-Poly1305 first,
   which is, and 12 of the 13 servers tried chose it.
-- **Not supported yet:** a server that asks for a HelloRetryRequest, client certificates, compressed bodies (lector
-  asks for none), HTTP/2.
+- **Not supported yet:** a HelloRetryRequest for any group but P-256, TLS 1.2 without ECDHE or with CBC suites,
+  client certificates, brotli and zstd bodies (lector asks for gzip and deflate only), HTTP/2.
+- **lector presents itself as Chrome 159** (its name and its request headers, captured from Chrome), since some
+  sites answer nothing else; `LECTOR_IDENTITY=lector` sends its own name. Its TLS and HTTP are still its own, which
+  some bot filters see (docs/CHROME.md).
 - **Nothing here has been audited.** The cryptography is new code, checked by test vectors and by real servers only.
 
 ## Fetching real sites
@@ -93,7 +103,7 @@ vectors published with those standards (19 of 19 pass).
 
 The network takes nearly all of the time. Against `curl` (OpenSSL) on the same pages, three runs each, lector took
 about as long as curl's download alone. `curl --compressed | html2text` was faster on Wikipedia (0.35 s against
-0.45 s) because it downloads the page gzipped; lector does not ask for compression yet.
+0.45 s) because it downloads the page gzipped; lector did not ask for compression then (it does now, docs/CHROME.md).
 
 ## Converting saved pages
 Conversion alone, no network. 2026-12-19, Intel Core Ultra 7 270K Plus, average of 20 runs, process start included. Pages saved from the sites that
@@ -115,7 +125,8 @@ How we will measure quality, tokens, safety and speed against other tools for ag
 `lector --window URL` shows a page as an agent gets it, in a window with no toolkit and no browser engine. lector
 speaks the X11 protocol itself over the X server's Unix socket (`src/x11.rs`, no Xlib, XCB, GTK or Qt), reads the
 system's TrueType fonts itself (`src/font.rs`), lays out the Markdown (`src/text.rs`) and draws every letter. Scroll
-with the wheel or the keys, click a link to follow it, BackSpace to go back. None of this existed in Rattle, so
+with the wheel or the keys, click a link to follow it, BackSpace to go back, F12 for a bar of measurements (frame
+time, the frames per second the work would allow, memory). None of this existed in Rattle, so
 each piece follows a published source, read first: [docs/WINDOW.md](docs/WINDOW.md) says which source settled what
 (the OpenType specification, Apple's TrueType manual, ttf-parser, the font-rs rasterizer, FreeType's notes on
 blending, the X11 protocol).
@@ -143,10 +154,23 @@ Native Wayland is not possible yet: Rattle's standard library cannot pass a file
 no `mmap`. The three calls into Linux that open the socket leave proof goals (that the socket's type is allowed
 and that the address has the length given), which the default tactic in `proofs/Lib.antt` answers.
 
+## A tool for agents (MCP)
+`lector --mcp` serves one tool, `read`, over the Model Context Protocol on standard input and output: a page's
+Markdown, in parts of 40,000 characters for long pages, each part with the addresses of its own links. Addresses
+that are not on the public internet are refused unless `--allow-private` is given. To give it to Claude Code:
+
+```bash
+claude mcp add --scope user lector -- /path/to/lector/bazel-bin/lector --mcp
+```
+
+Measured with Claude Code 2.1.318: it reads Wikipedia's Romania page in one call (38,996 characters of 173,807, with
+the note naming the next part). [docs/MCP.md](docs/MCP.md) has the sources, the choices and the tests
+(`tools/mcp_test.py`). The certificate is not checked yet (see Security above).
+
 ## Next steps
 1. Check the server's certificate: X.509, RSA and ECDSA signatures, the system's root certificates.
-2. Ask for gzip and decompress it with Rattle's verified zlib.
-3. A mode for agents (MCP), so Claude Code can use it as a tool.
+2. ~~Ask for gzip and decompress it with Rattle's verified zlib.~~ Done (docs/CHROME.md).
+3. Compare with other tools for agents (Jina Reader, the fetch server, headless Chrome), as BENCHMARK.md says.
 4. Contracts: never aborts, always ends, and no character that the input hides reaches the output.
 
 ## License

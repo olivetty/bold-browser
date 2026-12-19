@@ -123,6 +123,8 @@ pub enum Event {
     Motion(i32, i32),
     /// The window manager asks the window to close, as its close button does.
     Close,
+    /// A window was destroyed (DestroyNotify), by its id.
+    Destroyed(u32),
     /// An error from the server: its code and the request it was about.
     Error(u8, u8),
     Other(u8),
@@ -314,6 +316,11 @@ impl Connection {
         }
     }
 
+    /// Waits up to `ms` milliseconds for a message from the server: whether one is here.
+    pub fn wait(&mut self, ms: u32) -> bool {
+        self.has_pending() || unix::readable(self.socket, ms)
+    }
+
     /// Whether another message is already here, so that drawing can wait until the queue is empty.
     pub fn has_pending(&self) -> bool {
         !self.queued.is_empty() || self.input.len() - self.start >= 32
@@ -479,6 +486,41 @@ impl Connection {
         Ok(r[32..32 + n].to_vec())
     }
 
+    /// A window's width and height (GetGeometry, opcode 14).
+    pub fn size(&mut self, window: u32) -> Result<(usize, usize), String> {
+        let mut b = Vec::with_capacity(8);
+        b.push(14);
+        b.push(0);
+        put16(&mut b, 2);
+        put32(&mut b, window);
+        self.send(&b)?;
+        let r = self.reply()?;
+        Ok((get16(&r, 16) as usize, get16(&r, 18) as usize))
+    }
+
+    /// Asks for a window's events, also on a window another client made (ChangeWindowAttributes, opcode 2, with
+    /// the event-mask bit 0x800).
+    pub fn select_input(&mut self, window: u32, events: u32) -> Result<(), String> {
+        let mut b = Vec::with_capacity(16);
+        b.push(2);
+        b.push(0);
+        put16(&mut b, 4);
+        put32(&mut b, window);
+        put32(&mut b, 0x800);
+        put32(&mut b, events);
+        self.send(&b)
+    }
+
+    /// DestroyWindow, opcode 4.
+    pub fn destroy_window(&mut self, window: u32) -> Result<(), String> {
+        let mut b = Vec::with_capacity(8);
+        b.push(4);
+        b.push(0);
+        put16(&mut b, 2);
+        put32(&mut b, window);
+        self.send(&b)
+    }
+
     pub fn map_window(&mut self, window: u32) -> Result<(), String> {
         let mut b = Vec::with_capacity(8);
         b.push(8);
@@ -539,6 +581,7 @@ impl Connection {
             6 => Event::Motion(signed16(&m, 24), signed16(&m, 26)),
             12 => Event::Expose(get16(&m, 8) as usize, get16(&m, 10) as usize, get16(&m, 12) as usize, get16(&m, 14) as usize, get16(&m, 16)),
             13 => Event::Lost(get16(&m, 8) as usize, get16(&m, 10) as usize, get16(&m, 12) as usize, get16(&m, 14) as usize, get16(&m, 18)),
+            17 => Event::Destroyed(get32(&m, 8)),
             22 => Event::Resized(get16(&m, 20) as usize, get16(&m, 22) as usize),
             33 => {
                 if self.wm_delete != 0 && get32(&m, 8) == self.wm_protocols && get32(&m, 12) == self.wm_delete {

@@ -5,7 +5,9 @@
 
 use crate::aes::{Aes128, AesGcm};
 use crate::chacha;
-use crate::sha256::{hkdf_expand, hkdf_extract, hmac, sha256};
+use crate::gzip;
+use crate::p256;
+use crate::sha256::{hkdf_expand, hkdf_extract, hmac, prf, sha256};
 use crate::x25519::{public_key, x25519};
 
 fn hex(s: &str) -> Vec<u8> {
@@ -208,6 +210,56 @@ pub fn run() -> bool {
     );
     let gcm_opened = gcm.open(&gcm_nonce, &gcm_aad, &gcm_sealed);
     check("AES-128-GCM open", gcm_opened.is_some() && same(&gcm_opened.unwrap_or_default(), &gcm_plain), &mut p, &mut f);
+
+
+    // The TLS 1.2 PRF with SHA-256: the vector passed around the IETF TLS list, checked here against Python's hmac.
+    check(
+        "TLS 1.2 PRF, SHA-256",
+        same(
+            &prf(&hex("9bbe436ba940f017b17652849a71db35"), b"test label", &hex("a0ba9f936cda311827a6f796ffd5198c"), 100),
+            &hex(concat!(
+                "e3f229ba727be17b8d122620557cd453c2aab21d07c3d495329b52d4e61edb5a6b301791e90d35c9c9a46b4e14baf9af0fa0",
+                "22f7077def17abfd3797c0564bab4fbc91666e9def9b97fce34f796789baa48082d122ee42c5a72e5a5110fff70187347b66"
+            )),
+        ),
+        &mut p,
+        &mut f,
+    );
+
+    // P-256 ECDH, RFC 5903 section 8.1 (checked against a reference in Python as well).
+    let i_secret = arr32(&hex("c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433"));
+    let r_secret = arr32(&hex("c6ef9c5d78ae012a011164acb397ce2088685d8f06bf9be0b283ab46476bee53"));
+    let gi = hex(concat!(
+        "04dad0b65394221cf9b051e1feca5787d098dfe637fc90b9ef945d0c3772581180",
+        "5271a0461cdb8252d61f1c456fa3e59ab1f45b33accf5f58389e0577b8990bb3"
+    ));
+    let gr = hex(concat!(
+        "04d12dfb5289c8d4f81208b70270398c342296970a0bccb74c736fc7554494bf63",
+        "56fbf3ca366cc23e8157854c13c58d6aac23f046ada30f8353e74f33039872ab"
+    ));
+    let gir = hex("d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de");
+    check("P-256 public key i (RFC 5903, 8.1)", same(&p256::public_key(&i_secret), &gi), &mut p, &mut f);
+    check("P-256 public key r", same(&p256::public_key(&r_secret), &gr), &mut p, &mut f);
+    check("P-256 shared secret, i with gr", same(&p256::shared(&i_secret, &gr).unwrap_or_default(), &gir), &mut p, &mut f);
+    check("P-256 shared secret, r with gi", same(&p256::shared(&r_secret, &gi).unwrap_or_default(), &gir), &mut p, &mut f);
+    let mut off_curve = gr.clone();
+    off_curve[64] ^= 1;
+    check("P-256 refuses a point off the curve", p256::shared(&i_secret, &off_curve).is_none(), &mut p, &mut f);
+    check("P-256 refuses a secret of 0 or n", !p256::valid_secret(&[0u8; 32])
+        && !p256::valid_secret(&arr32(&hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"))), &mut p, &mut f);
+
+
+    // gzip and DEFLATE: vectors made by Python's zlib (the reference implementation), one per kind of block.
+    check("gzip, a stored block", same(&gzip::gunzip(&hex("1f8b0800000000000403010d00f2ff68656c6c6f2c206c6563746f725d7c3f900d000000")).unwrap_or_default(), b"hello, lector"), &mut p, &mut f);
+    check("gzip, a fixed Huffman block", same(&gzip::gunzip(&hex("1f8b0800000000000203cb48cdc9c9d751c840a17252934bf28b00cd78b8a61b000000")).unwrap_or_default(), b"hello, hello, hello, lector"), &mut p, &mut f);
+    let unpacked = gzip::gunzip(&hex(concat!("1f8b0800000000000203edcb4b0180201045d12a2f81052ce18202a8082830ca574def8470c9fa9e2b8cc255ec72608ed40236ba", "b1177f2650551199b393ef8395f408d171c71dff8d27c9ce3f9819359b0d365b15a75705387b158afcea347c56a17f56ac030000"))).unwrap_or_default();
+    check("gzip, a dynamic Huffman block", unpacked.len() == 940 && same(&sha256(&unpacked)[..8], &hex("eaf313f7f6d4228f")), &mut p, &mut f);
+    check("deflate as zlib (RFC 1950)", same(&gzip::undeflate(&hex("789ccb48cdc9c9d751c8494d2ec92fd25148494dcb492c4905005bcb080b")).unwrap_or_default(), b"hello, lector, deflate"), &mut p, &mut f);
+    check("deflate, bare", same(&gzip::undeflate(&hex("2b4a2c5748494dcb492c495548ca4fa90400")).unwrap_or_default(), b"raw deflate body"), &mut p, &mut f);
+    let mut broken = hex("1f8b0800000000000203cb48cdc9c9d751c840a17252934bf28b00cd78b8a61b000000");
+    let n = broken.len();
+    broken[n - 8] ^= 1;
+    check("gzip refuses a wrong checksum", gzip::gunzip(&broken).is_err(), &mut p, &mut f);
 
     println!("{} passed, {} failed", p, f);
     f == 0

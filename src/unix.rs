@@ -71,3 +71,12 @@ pub fn read(descriptor: u32, buffer: &mut [u8]) -> isize {
         }
     }
 }
+
+/// Waits until the descriptor has something to read or `ms` milliseconds pass (poll(2)): whether it has. A signal
+/// that ends the wait early counts as nothing to read.
+pub fn readable(descriptor: u32, ms: u32) -> bool {
+    let d = descriptor.to_le_bytes();
+    // struct pollfd: int fd, short events (POLLIN, 1), short revents (0).
+    let mut entry = [d[0], d[1], d[2], d[3], 1, 0, 0, 0];
+    linux::poll(&mut entry, 1, ms) > 0
+}

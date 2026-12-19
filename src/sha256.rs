@@ -199,3 +199,20 @@ pub fn expand_label(secret: &[u8], label: &[u8], context: &[u8], length: usize) 
     info.extend_from_slice(context);
     hkdf_expand(secret, &info, length)
 }
+
+/// The PRF of TLS 1.2 (RFC 5246, section 5) with SHA-256: P_SHA256(secret, label + seed), cut to `length`.
+pub fn prf(secret: &[u8], label: &[u8], seed: &[u8], length: usize) -> Vec<u8> {
+    let mut label_seed = label.to_vec();
+    label_seed.extend_from_slice(seed);
+    let mut out = Vec::new();
+    // A(1) = HMAC(secret, A(0)), with A(0) the label and seed.
+    let mut a = hmac(secret, &label_seed);
+    while out.len() < length {
+        let mut m = a.to_vec();
+        m.extend_from_slice(&label_seed);
+        out.extend_from_slice(&hmac(secret, &m));
+        a = hmac(secret, &a);
+    }
+    out.truncate(length);
+    out
+}
