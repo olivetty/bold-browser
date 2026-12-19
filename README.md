@@ -3,8 +3,9 @@
 A web reader for AI agents, written in [Rattle](https://github.com/anthropics/rattle). It gives an agent the text of a
 page as Markdown, fast, with fewer tokens, and without the text that the page hides from people.
 
-**Status: step 1.** lector converts an HTML page that it reads on standard input. It does not fetch pages yet: that
-comes next, in Rattle too (see Next steps).
+**Status: step 2.** lector fetches a page itself, over HTTPS with its own TLS 1.3 written in Rattle (no OpenSSL, no
+C), and converts it. One static binary of about 520 KB. **It does not check the server's certificate yet:** see
+Security below.
 
 Output: the title, the text, headings, lists, code blocks, tables, and links numbered `[text][n]` with their addresses
 listed at the end, so an agent can say "open 3".
@@ -20,11 +21,13 @@ common --override_module=rattle=/path/to/rattle/rattle
 
 ```bash
 bazel build //:lector
-bazel-bin/lector -v https://example.com/ < page.html > page.md
+bazel-bin/lector https://en.wikipedia.org/wiki/Romania          # fetch and convert
+bazel-bin/lector --stdin https://example.com/ < page.html       # convert a saved page
+bazel-bin/lector --selftest                                     # the cryptography against published test vectors
 ```
 
-`-v` prints counts on standard error. The URL makes links absolute. `//:lector_fast` is the same source, unproved, at
-O3, only to compare speed.
+`-v` prints timings and counts on standard error. `//:lector_fast` is the same source, unproved, at O3, only to
+compare speed.
 
 Tested with Rattle commit `3237c1496` and the compiler whose SHA-256 is
 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`, the build that four independent bootstraps agreed
@@ -41,15 +44,57 @@ sentence written in invisible Unicode tag characters). lector drops all six. `ht
 passes the other five on, the invisible sentence included.
 
 ## What is proved, and what is not
-- **Proved:** memory safety for any input (the build writes `lector.theorem` and `lector.verdict`). The source is in
-  Rattle's Rust dialect, so an overflow or a bad index aborts the program instead of running on.
+- **Proved:** memory safety for any input, the network code and the cryptography included (the build writes
+  `lector.theorem`, 10.6 MB, and `lector.verdict`). The source is in Rattle's Rust dialect, so an overflow or a bad
+  index aborts the program instead of running on. One such abort, on a record that arrived in two pieces, was the
+  first bug that real sites found; it stopped the program instead of reading the wrong memory.
 - **Not proved yet:** that it never aborts, that it always ends, or anything about what the output means.
 - **Not caught:** text hidden by a CSS class or by an external style sheet (`class="visually-hidden"`), and pages that
   build their text with JavaScript.
 - Input is taken as UTF-8.
 
-## First measurements
-2026-12-19, Intel Core Ultra 7 270K Plus, average of 20 runs, process start included. Pages saved from the sites that
+## Security: what the TLS does and does not do
+Written from RFC 8446 (TLS 1.3), RFC 7748 (X25519), RFC 8439 (ChaCha20-Poly1305), FIPS 197 and SP 800-38D (AES-GCM),
+FIPS 180-4 (SHA-256), RFC 2104 and 5869 (HMAC, HKDF). `lector --selftest` checks every primitive against the test
+vectors published with those standards (19 of 19 pass).
+
+- **It encrypts, and it checks the handshake:** a record that was changed is refused, and the server's Finished
+  message must match the whole handshake.
+- **It does not check the certificate yet.** Nothing proves that the server is the site it claims to be, so someone on
+  the network path could stand in for it and serve another page. Checking the certificate chain (X.509, RSA and
+  ECDSA signatures, the system's root certificates) is the next step. Until then, do not use lector where a forged
+  page would do harm.
+- **AES is not constant time** (its S-box lookups depend on the key and data). lector offers ChaCha20-Poly1305 first,
+  which is, and 12 of the 13 servers tried chose it.
+- **Not supported yet:** a server that asks for a HelloRetryRequest, client certificates, compressed bodies (lector
+  asks for none), HTTP/2.
+- **Nothing here has been audited.** The cryptography is new code, checked by test vectors and by real servers only.
+
+## Fetching real sites
+2026-12-19, from a home connection in Romania, one run each. Every site completed the TLS 1.3 handshake.
+
+| Site | Cipher the server chose | Total | Of which converting |
+|---|---|---|---|
+| example.com | ChaCha20-Poly1305 | 28 ms | 0.0 ms |
+| digi24.ro (152 KB) | ChaCha20-Poly1305 | 40 ms | 0.5 ms |
+| anthropic.com (182 KB) | ChaCha20-Poly1305 | 61 ms | 0.2 ms |
+| gov.ro (98 KB) | ChaCha20-Poly1305 | 63 ms | 0.4 ms |
+| Rust book chapter (57 KB) | AES-128-GCM | 75 ms | 0.3 ms |
+| MDN WebGPU (220 KB) | ChaCha20-Poly1305 | 155 ms | 0.5 ms |
+| BBC News (386 KB) | ChaCha20-Poly1305 | 263 ms | 0.4 ms |
+| google.com (93 KB) | ChaCha20-Poly1305 | 312 ms | 0.1 ms |
+| github.com/anthropics/rattle (268 KB) | ChaCha20-Poly1305 | 316 ms | 0.4 ms |
+| Wikipedia "Romania" (1.8 MB) | ChaCha20-Poly1305 | 437 ms | 4.7 ms |
+| threejs.org/docs (143 KB) | ChaCha20-Poly1305 | 471 ms | 1.2 ms |
+| news.ycombinator.com (33 KB) | ChaCha20-Poly1305 | 802 ms | 0.2 ms |
+| stackoverflow.com question | ChaCha20-Poly1305 | 32 ms | answered 403 with a "Just a moment..." check that needs JavaScript |
+
+The network takes nearly all of the time. Against `curl` (OpenSSL) on the same pages, three runs each, lector took
+about as long as curl's download alone. `curl --compressed | html2text` was faster on Wikipedia (0.35 s against
+0.45 s) because it downloads the page gzipped; lector does not ask for compression yet.
+
+## Converting saved pages
+Conversion alone, no network. 2026-12-19, Intel Core Ultra 7 270K Plus, average of 20 runs, process start included. Pages saved from the sites that
 day (not in git: they belong to their sites).
 
 | Page | lector, proved | lector, O3 unproved | html2text (C++) |
@@ -65,8 +110,8 @@ nine test pages. html2text writes plain text, not Markdown, so it is a reference
 How we will measure quality, tokens, safety and speed against other tools for agents: [BENCHMARK.md](BENCHMARK.md).
 
 ## Next steps
-1. Fetching in Rattle: plain `http://` over the library's TCP and DNS, gzip through the verified zlib.
-2. TLS 1.3, so that real sites open.
+1. Check the server's certificate: X.509, RSA and ECDSA signatures, the system's root certificates.
+2. Ask for gzip and decompress it with Rattle's verified zlib.
 3. A mode for agents (MCP), so Claude Code can use it as a tool.
 4. Contracts: never aborts, always ends, and no character that the input hides reaches the output.
 

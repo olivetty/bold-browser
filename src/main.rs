@@ -15,6 +15,14 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 
+mod aes;
+mod chacha;
+mod http;
+mod selftest;
+mod sha256;
+mod tls;
+mod x25519;
+
 // ---------------------------------------------------------------------------------------------------------
 // Bytes and names
 
@@ -1291,23 +1299,16 @@ fn element_end(toks: &[Tok], i: usize) -> usize {
     toks.len()
 }
 
-fn main() -> std::io::Result<()> {
-    let mut verbose = false;
-    let mut base = Vec::new();
-    let mut args = std::env::args();
-    args.next();
-    for arg in args {
-        if is(arg.as_bytes(), b"-v") {
-            verbose = true;
-        } else {
-            base = arg.into_bytes();
-        }
-    }
+struct Converted {
+    page: Vec<u8>,
+    tokens: usize,
+    links: usize,
+    stats: Stats,
+}
 
-    let mut input = Vec::new();
-    std::io::stdin().read_to_end(&mut input)?;
-    let s = input.as_slice();
-
+/// The Markdown for the page `s`, whose address is `base` (empty if unknown).
+fn convert(s: &[u8], base_in: &[u8]) -> Converted {
+    let mut base = base_in.to_vec();
     let mut stats = Stats::default();
     let toks = tokenize(s, &mut stats);
 
@@ -1449,23 +1450,112 @@ fn main() -> std::io::Result<()> {
             k += 1;
         }
     }
+    Converted { page, tokens: toks.len(), links: c.urls.len(), stats: c.stats }
+}
+
+const USAGE: &str = "usage: lector [-v] URL                 fetch a page and print it as Markdown
+       lector [-v] --stdin [URL] < page.html   convert a saved page (URL makes links absolute)
+       lector --selftest                       check the cryptography against published test vectors";
+
+fn main() -> std::io::Result<()> {
+    let mut verbose = false;
+    let mut from_stdin = false;
+    let mut selftest = false;
+    let mut address = Vec::new();
+    let mut args = std::env::args();
+    args.next();
+    for arg in args {
+        let a = arg.as_bytes();
+        if is(a, b"-v") {
+            verbose = true;
+        } else if is(a, b"--stdin") {
+            from_stdin = true;
+        } else if is(a, b"--selftest") {
+            selftest = true;
+        } else if is(a, b"-h") || is(a, b"--help") {
+            println!("{}", USAGE);
+            return Ok(());
+        } else {
+            address = arg.into_bytes();
+        }
+    }
+    if selftest {
+        if selftest::run() {
+            return Ok(());
+        }
+        std::process::exit(1);
+    }
+    if !from_stdin && address.is_empty() {
+        eprintln!("{}", USAGE);
+        std::process::exit(2);
+    }
+
+    let started = std::time::Instant::now();
+    let mut input = Vec::new();
+    let mut base = address.clone();
+    let mut timing = http::Timing { connect_ms: 0.0, handshake_ms: 0.0, transfer_ms: 0.0, bytes: 0, suite: 0, redirects: 0 };
+    let mut plain_text = false;
+    if from_stdin {
+        std::io::stdin().read_to_end(&mut input)?;
+    } else {
+        let response = match http::get(&address, &mut timing) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("lector: {}", e);
+                std::process::exit(1);
+            }
+        };
+        if response.status != 200 {
+            eprintln!("lector: the server answered with status {}", response.status);
+        }
+        let ct = response.content_type.as_slice();
+        plain_text = starts_ci(ct, 0, b"text/plain") || starts_ci(ct, 0, b"text/markdown");
+        base = response.url;
+        input = response.body;
+    }
+
+    let convert_start = std::time::Instant::now();
+    let converted = if plain_text {
+        Converted { page: input.clone(), tokens: 0, links: 0, stats: Stats::default() }
+    } else {
+        convert(&input, &base)
+    };
+    let convert_ms = convert_start.elapsed().as_secs_f64() * 1000.0;
 
     let mut stdout = std::io::stdout();
-    stdout.write_all(&page)?;
+    stdout.write_all(&converted.page)?;
     stdout.flush()?;
 
     if verbose {
+        if !from_stdin {
+            let suite = if timing.suite == tls::CHACHA20_POLY1305 {
+                "TLS 1.3, X25519, ChaCha20-Poly1305"
+            } else if timing.suite == tls::AES_128_GCM {
+                "TLS 1.3, X25519, AES-128-GCM"
+            } else {
+                "plain HTTP"
+            };
+            eprintln!(
+                "lector: {} | connect {:.1} ms, handshake {:.1} ms, download {:.1} ms ({} bytes), {} redirects",
+                suite, timing.connect_ms, timing.handshake_ms, timing.transfer_ms, timing.bytes, timing.redirects
+            );
+            if timing.suite != 0 {
+                eprintln!("lector: warning: the server's certificate is not checked yet (see README.md)");
+            }
+        }
         eprintln!(
-            "lector: {} bytes in, {} bytes out, {} tokens, {} links; dropped {} comments, {} hidden elements, {} invisible characters, {} script/style/nav and similar",
-            s.len(),
-            page.len(),
-            toks.len(),
-            c.urls.len(),
-            c.stats.comments,
-            c.stats.hidden,
-            c.stats.invisible,
-            c.stats.skipped
+            "lector: converted {} bytes to {} in {:.1} ms; {} tokens, {} links; dropped {} comments, {} hidden elements, {} invisible characters, {} script/style/nav and similar",
+            input.len(),
+            converted.page.len(),
+            convert_ms,
+            converted.tokens,
+            converted.links,
+            converted.stats.comments,
+            converted.stats.hidden,
+            converted.stats.invisible,
+            converted.stats.skipped
         );
+        eprintln!("lector: total {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
     }
     Ok(())
 }
