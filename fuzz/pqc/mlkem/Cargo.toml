@@ -1,0 +1,12 @@
+# pqc-rattle's mlkem crate as cargo builds it, for cargo-fuzz only. Its source is third_party/pqc-rattle/mlkem.
+[package]
+name = "mlkem"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "../../../third_party/pqc-rattle/mlkem/src/lib.rs"
+
+[dependencies]
+sha3 = { path = "../sha3" }

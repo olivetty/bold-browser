@@ -15,7 +15,8 @@
 use std::io::{Read, Write};
 use std::time::Instant;
 
-use crate::{fetch, push_num, push_utf8, utf8, Fetched};
+use crate::html::{push_num, push_utf8, utf8};
+use crate::{fetch, Fetched};
 
 /// The revision lector speaks, answered to a client that asks for one lector does not know.
 const PROTOCOL: &[u8] = b"2025-11-25";

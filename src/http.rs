@@ -7,8 +7,11 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+use crate::brotli;
 use crate::gzip;
+use crate::h2;
 use crate::tls;
+use crate::zstd;
 
 pub struct Url {
     pub https: bool,
@@ -103,6 +106,10 @@ pub fn parse_url(url: &[u8]) -> Result<Url, String> {
 }
 
 pub struct Timing {
+    /// "HTTP/2" or "HTTP/1.1": what the last server spoke.
+    pub protocol: &'static str,
+    /// The last answer's Content-Encoding, empty if none.
+    pub encoding: String,
     pub connect_ms: f64,
     pub handshake_ms: f64,
     pub transfer_ms: f64,
@@ -295,14 +302,19 @@ fn addresses_of(url: &Url, public_only: bool) -> Result<Vec<SocketAddr>, String>
     }
 }
 
+/// The encodings lector can unpack, which it asks for: Chrome's list.
+const ACCEPT_ENCODING: &[u8] = b"gzip, deflate, br, zstd";
+/// The most a body may unpack to, as gzip.rs allows.
+const UNPACKED_LIMIT: usize = 256 << 20;
+
 /// lector's own name, and a preference for Markdown and plain text. Sent with LECTOR_IDENTITY=lector.
 const LECTOR_HEADERS: &[u8] = b"\r\nUser-Agent: lector/0.1 (+https://github.com/olivetty/lector)\r\n\
 Accept: text/html, text/markdown;q=0.9, text/plain;q=0.8, */*;q=0.5\r\n\
-Accept-Encoding: gzip, deflate\r\nConnection: close\r\n\r\n";
+Accept-Encoding: gzip, deflate, br, zstd\r\nConnection: close\r\n\r\n";
 
 /// The headers of Chrome 159 on Linux opening a page, in its order, as captured from Google Chrome 159.0.8154.58 by a
-/// local server (docs/CHROME.md). Two differ until lector has them: Connection (Chrome keeps the connection open) and
-/// Accept-Encoding (Chrome also asks for br and zstd, which lector cannot unpack yet).
+/// local server (docs/CHROME.md). One differs: Connection (Chrome keeps the connection open). Over HTTP/2, which most
+/// servers choose, lector sends Chrome's headers exactly (chrome_h2_headers).
 const CHROME_HEADERS: &[u8] = b"\r\nConnection: close\r\n\
 sec-ch-ua: \"Google Chrome\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"159\"\r\n\
 sec-ch-ua-mobile: ?0\r\n\
@@ -315,10 +327,64 @@ Sec-Fetch-Site: none\r\n\
 Sec-Fetch-Mode: navigate\r\n\
 Sec-Fetch-User: ?1\r\n\
 Sec-Fetch-Dest: document\r\n\
-Accept-Encoding: gzip, deflate\r\n\
+Accept-Encoding: gzip, deflate, br, zstd\r\n\
 Accept-Language: en-US,en;q=0.9\r\n\r\n";
 
-fn request(url: &Url, timing: &mut Timing, public_only: bool) -> Result<Vec<u8>, String> {
+/// The same headers as CHROME_HEADERS, for HTTP/2: in lower case, without Connection, and with priority (RFC 9218)
+/// last, as Chrome 159 sends them (docs/CHROME.md).
+fn chrome_h2_headers() -> Vec<(Vec<u8>, Vec<u8>)> {
+    let list: [(&[u8], &[u8]); 13] = [
+        (b"sec-ch-ua", b"\"Google Chrome\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"159\""),
+        (b"sec-ch-ua-mobile", b"?0"),
+        (b"sec-ch-ua-platform", b"\"Linux\""),
+        (b"upgrade-insecure-requests", b"1"),
+        (
+            b"user-agent",
+            b"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+        ),
+        (
+            b"accept",
+            b"text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+        ),
+        (b"sec-fetch-site", b"none"),
+        (b"sec-fetch-mode", b"navigate"),
+        (b"sec-fetch-user", b"?1"),
+        (b"sec-fetch-dest", b"document"),
+        (b"accept-encoding", ACCEPT_ENCODING),
+        (b"accept-language", b"en-US,en;q=0.9"),
+        (b"priority", b"u=0, i"),
+    ];
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < list.len() {
+        out.push((list[i].0.to_vec(), list[i].1.to_vec()));
+        i += 1;
+    }
+    out
+}
+
+/// lector's own headers for HTTP/2 (LECTOR_IDENTITY=lector).
+fn lector_h2_headers() -> Vec<(Vec<u8>, Vec<u8>)> {
+    vec![
+        (b"user-agent".to_vec(), b"lector/0.1 (+https://github.com/olivetty/lector)".to_vec()),
+        (b"accept".to_vec(), b"text/html, text/markdown;q=0.9, text/plain;q=0.8, */*;q=0.5".to_vec()),
+        (b"accept-encoding".to_vec(), ACCEPT_ENCODING.to_vec()),
+    ]
+}
+
+/// The largest body lector takes over HTTP/2, before unpacking.
+const MAX_BODY: usize = 64 << 20;
+
+/// An answer as it came: its status, the headers lector uses, and its body before unpacking.
+struct Reply {
+    status: u16,
+    location: Vec<u8>,
+    content_type: Vec<u8>,
+    encoding: Vec<u8>,
+    body: Vec<u8>,
+}
+
+fn request(url: &Url, timing: &mut Timing, public_only: bool) -> Result<Reply, String> {
     let mut req = Vec::new();
     req.extend_from_slice(b"GET ");
     req.extend_from_slice(url.path.as_bytes());
@@ -327,7 +393,7 @@ fn request(url: &Url, timing: &mut Timing, public_only: bool) -> Result<Vec<u8>,
     if (url.https && url.port != 443) || (!url.https && url.port != 80) {
         req.extend_from_slice(format!(":{}", url.port).as_bytes());
     }
-    if std::env::var("LECTOR_IDENTITY").map(|v| v == "lector").unwrap_or(false) {
+    if lector_identity() {
         req.extend_from_slice(LECTOR_HEADERS);
     } else {
         req.extend_from_slice(CHROME_HEADERS);
@@ -356,13 +422,42 @@ fn request(url: &Url, timing: &mut Timing, public_only: bool) -> Result<Vec<u8>,
     let _ = tcp.set_write_timeout(Some(Duration::from_secs(30)));
     timing.connect_ms += ms(&start);
     let mut raw = Vec::new();
+    timing.protocol = "HTTP/1.1";
     if url.https {
         let start = Instant::now();
-        let mut t = tls::connect(&url.host, tcp)?;
+        let mut t = tls::connect(&url.host, tcp, true)?;
         timing.handshake_ms += ms(&start);
         timing.suite = t.suite;
         timing.tls = t.describe();
         let start = Instant::now();
+        if t.alpn == b"h2" {
+            timing.protocol = "HTTP/2";
+            let mut authority = url.host.as_bytes().to_vec();
+            if url.port != 443 {
+                authority.extend_from_slice(format!(":{}", url.port).as_bytes());
+            }
+            let headers = if lector_identity() { lector_h2_headers() } else { chrome_h2_headers() };
+            let mut first = h2::opening();
+            first.extend_from_slice(&h2::request(&authority, url.path.as_bytes(), &headers));
+            t.write_all(&first)?;
+            let a = h2::answer(&mut t, MAX_BODY)?;
+            timing.transfer_ms += ms(&start);
+            timing.bytes += a.body.len();
+            let mut reply = Reply { status: a.status, location: Vec::new(), content_type: Vec::new(), encoding: Vec::new(), body: a.body };
+            let mut i = 0;
+            while i < a.headers.len() {
+                let (name, value) = (&a.headers[i].0, &a.headers[i].1);
+                if name == b"location" {
+                    reply.location = value.clone();
+                } else if name == b"content-type" {
+                    reply.content_type = value.clone();
+                } else if name == b"content-encoding" {
+                    reply.encoding = value.clone();
+                }
+                i += 1;
+            }
+            return Ok(reply);
+        }
         t.write_all(&req)?;
         t.read_to_end(&mut raw)?;
         timing.transfer_ms += ms(&start);
@@ -378,12 +473,142 @@ fn request(url: &Url, timing: &mut Timing, public_only: bool) -> Result<Vec<u8>,
         timing.transfer_ms += ms(&start);
     }
     timing.bytes += raw.len();
-    Ok(raw)
+    let h = head(&raw)?;
+    let body = body(&raw, &h)?;
+    Ok(Reply { status: h.status, location: h.location, content_type: h.content_type, encoding: h.encoding, body })
+}
+
+/// LECTOR_IDENTITY=lector: send lector's own name instead of Chrome's headers.
+fn lector_identity() -> bool {
+    std::env::var("LECTOR_IDENTITY").map(|v| v == "lector").unwrap_or(false)
 }
 
 /// Resolves `location` against `base`, both absolute or root-relative.
 fn join(base: &[u8], location: &[u8]) -> Vec<u8> {
-    crate::resolve(base, location)
+    crate::html::resolve(base, location)
+}
+
+/// What the head of an HTTP/1.x answer says, and where its body starts.
+struct Head {
+    status: u16,
+    chunked: bool,
+    length: Option<usize>,
+    location: Vec<u8>,
+    content_type: Vec<u8>,
+    encoding: Vec<u8>,
+    body_start: usize,
+}
+
+/// Reads the status line and the headers lector uses.
+fn head(raw: &[u8]) -> Result<Head, String> {
+    let head_end = match find(raw, b"\r\n\r\n") {
+        Some(e) => e,
+        None => return Err(String::from("the server's answer has no complete header")),
+    };
+    let head = &raw[..head_end];
+    if head.len() < 12 || !starts_ci(head, b"http/1.") {
+        return Err(String::from("the server's answer is not HTTP/1.x"));
+    }
+    let mut status: u16 = 0;
+    let mut k = 9;
+    while k < 12 && head[k] >= b'0' && head[k] <= b'9' {
+        status = status * 10 + (head[k] - b'0') as u16;
+        k += 1;
+    }
+    let mut chunked = false;
+    let mut length: Option<usize> = None;
+    let mut location: Vec<u8> = Vec::new();
+    let mut content_type: Vec<u8> = Vec::new();
+    let mut encoding: Vec<u8> = Vec::new();
+    let mut line_start = match find(head, b"\r\n") {
+        Some(e) => e + 2,
+        None => head.len(),
+    };
+    while line_start < head.len() {
+        let line_end = match find(&head[line_start..], b"\r\n") {
+            Some(e) => line_start + e,
+            None => head.len(),
+        };
+        let line = &head[line_start..line_end];
+        if let Some(colon) = find(line, b":") {
+            let name = trim(&line[..colon]);
+            let value = trim(&line[colon + 1..]);
+            if starts_ci(name, b"transfer-encoding") && name.len() == 17 {
+                let mut lowered = Vec::new();
+                let mut i = 0;
+                while i < value.len() {
+                    lowered.push(lower(value[i]));
+                    i += 1;
+                }
+                chunked = find(&lowered, b"chunked").is_some();
+            } else if starts_ci(name, b"content-length") && name.len() == 14 {
+                let mut v: usize = 0;
+                let mut i = 0;
+                while i < value.len() && value[i] >= b'0' && value[i] <= b'9' && v < (1 << 40) {
+                    v = v * 10 + (value[i] - b'0') as usize;
+                    i += 1;
+                }
+                length = Some(v);
+            } else if starts_ci(name, b"location") && name.len() == 8 {
+                location = value.to_vec();
+            } else if starts_ci(name, b"content-type") && name.len() == 12 {
+                content_type = value.to_vec();
+            } else if starts_ci(name, b"content-encoding") && name.len() == 16 {
+                encoding = value.to_vec();
+            }
+        }
+        line_start = line_end + 2;
+    }
+    Ok(Head { status, chunked, length, location, content_type, encoding, body_start: head_end + 4 })
+}
+
+/// The body of an HTTP/1.1 answer: unchunked and cut to its stated length.
+fn body(raw: &[u8], h: &Head) -> Result<Vec<u8>, String> {
+    let rest = &raw[h.body_start..];
+    let body = if h.chunked {
+        dechunk(rest)?
+    } else {
+        match h.length {
+            Some(n) => {
+                if rest.len() < n {
+                    return Err(String::from("the server's answer is shorter than it said"));
+                }
+                rest[..n].to_vec()
+            }
+            None => rest.to_vec(),
+        }
+    };
+    Ok(body)
+}
+
+/// A body unpacked by its Content-Encoding.
+fn unpack(body: Vec<u8>, encoding: &[u8]) -> Result<Vec<u8>, String> {
+    let body = if encoding.is_empty() || starts_ci(encoding, b"identity") {
+        body
+    } else if starts_ci(encoding, b"gzip") || starts_ci(encoding, b"x-gzip") {
+        gzip::gunzip(&body)?
+    } else if starts_ci(encoding, b"deflate") {
+        gzip::undeflate(&body)?
+    } else if starts_ci(encoding, b"br") && encoding.len() == 2 {
+        brotli::decompress(&body, UNPACKED_LIMIT)?
+    } else if starts_ci(encoding, b"zstd") && encoding.len() == 4 {
+        zstd::decompress(&body, UNPACKED_LIMIT)?
+    } else {
+        return Err(format!("the server sent a body compressed as {}, which lector did not ask for", text(encoding)));
+    };
+    Ok(body)
+}
+
+/// For `lector --fuzz http FILE`: runs the parsers of this file on any bytes.
+pub fn exercise(raw: &[u8]) {
+    if let Ok(h) = head(raw) {
+        if let Ok(b) = body(raw, &h) {
+            let _ = unpack(b, &h.encoding);
+        }
+    }
+    let _ = parse_url(raw);
+    let _ = join(b"https://example.com/a/b?c", raw);
+    let _ = dechunk(raw);
 }
 
 /// Fetches `address`, following redirects. With `public_only`, every address it would connect to, the first and
@@ -392,96 +617,18 @@ pub fn get(address: &[u8], timing: &mut Timing, public_only: bool) -> Result<Res
     let mut current = address.to_vec();
     loop {
         let url = parse_url(&current)?;
-        let raw = request(&url, timing, public_only)?;
-        let head_end = match find(&raw, b"\r\n\r\n") {
-            Some(e) => e,
-            None => return Err(String::from("the server's answer has no complete header")),
-        };
-        let head = &raw[..head_end];
-        let rest = &raw[head_end + 4..];
-        if head.len() < 12 || !starts_ci(head, b"http/1.") {
-            return Err(String::from("the server's answer is not HTTP/1.x"));
-        }
-        let mut status: u16 = 0;
-        let mut k = 9;
-        while k < 12 && head[k] >= b'0' && head[k] <= b'9' {
-            status = status * 10 + (head[k] - b'0') as u16;
-            k += 1;
-        }
-        let mut chunked = false;
-        let mut length: Option<usize> = None;
-        let mut location: Vec<u8> = Vec::new();
-        let mut content_type: Vec<u8> = Vec::new();
-        let mut encoding: Vec<u8> = Vec::new();
-        let mut line_start = match find(head, b"\r\n") {
-            Some(e) => e + 2,
-            None => head.len(),
-        };
-        while line_start < head.len() {
-            let line_end = match find(&head[line_start..], b"\r\n") {
-                Some(e) => line_start + e,
-                None => head.len(),
-            };
-            let line = &head[line_start..line_end];
-            if let Some(colon) = find(line, b":") {
-                let name = trim(&line[..colon]);
-                let value = trim(&line[colon + 1..]);
-                if starts_ci(name, b"transfer-encoding") && name.len() == 17 {
-                    let mut lowered = Vec::new();
-                    let mut i = 0;
-                    while i < value.len() {
-                        lowered.push(lower(value[i]));
-                        i += 1;
-                    }
-                    chunked = find(&lowered, b"chunked").is_some();
-                } else if starts_ci(name, b"content-length") && name.len() == 14 {
-                    let mut v: usize = 0;
-                    let mut i = 0;
-                    while i < value.len() && value[i] >= b'0' && value[i] <= b'9' && v < (1 << 40) {
-                        v = v * 10 + (value[i] - b'0') as usize;
-                        i += 1;
-                    }
-                    length = Some(v);
-                } else if starts_ci(name, b"location") && name.len() == 8 {
-                    location = value.to_vec();
-                } else if starts_ci(name, b"content-type") && name.len() == 12 {
-                    content_type = value.to_vec();
-                } else if starts_ci(name, b"content-encoding") && name.len() == 16 {
-                    encoding = value.to_vec();
-                }
-            }
-            line_start = line_end + 2;
-        }
-        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && !location.is_empty() {
+        let h = request(&url, timing, public_only)?;
+        let status = h.status;
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && !h.location.is_empty() {
             if timing.redirects >= 5 {
                 return Err(String::from("too many redirects"));
             }
             timing.redirects += 1;
-            current = join(&current, &location);
+            current = join(&current, &h.location);
             continue;
         }
-        let body = if chunked {
-            dechunk(rest)?
-        } else {
-            match length {
-                Some(n) => {
-                    if rest.len() < n {
-                        return Err(String::from("the server's answer is shorter than it said"));
-                    }
-                    rest[..n].to_vec()
-                }
-                None => rest.to_vec(),
-            }
-        };
-        let body = if encoding.is_empty() || starts_ci(&encoding, b"identity") {
-            body
-        } else if starts_ci(&encoding, b"gzip") || starts_ci(&encoding, b"x-gzip") {
-            gzip::gunzip(&body)?
-        } else if starts_ci(&encoding, b"deflate") {
-            gzip::undeflate(&body)?
-        } else {
-            return Err(format!("the server sent a body compressed as {}, which lector did not ask for", text(&encoding)));
-        };
-        return Ok(Response { url: current, status, content_type, body });
+        timing.encoding = text(&h.encoding);
+        let body = unpack(h.body, &h.encoding)?;
+        return Ok(Response { url: current, status, content_type: h.content_type, body });
     }
 }

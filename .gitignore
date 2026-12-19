@@ -6,3 +6,17 @@ user.bazelrc
 # Saved pages belong to their sites: keep them local. Only pages we wrote ourselves go in git.
 /testdata/*
 !/testdata/trap.html
+/.upstream/
+/fuzz/target/
+/fuzz/fuzz/target/
+/fuzz/fuzz/corpus/
+/fuzz/fuzz/artifacts/
+/fuzz/fuzz/coverage/
+/fuzz/fuzz/Cargo.lock
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+/fuzz/Cargo.lock
+/tools/ct/target/
+/tools/ct/target-nocheck/
+/tools/ct/Cargo.lock

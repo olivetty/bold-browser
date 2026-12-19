@@ -4,8 +4,8 @@ A web reader for AI agents, written in [Rattle](https://github.com/anthropics/ra
 page as Markdown, fast, with fewer tokens, and without the text that the page hides from people.
 
 **Status: step 2.** lector fetches a page itself, over HTTPS with its own TLS 1.3 (and TLS 1.2 for servers that speak
-nothing newer) written in Rattle (no OpenSSL, no C), and converts it. One static binary of about 830 KB. **It does not check the server's certificate yet:** see
-Security below.
+nothing newer) written in Rattle (no OpenSSL, no C), and converts it. One static binary of about 900 KB. It checks the server's certificate chain against the
+system's roots: see Security below.
 
 Output: the title, the text, headings, lists, code blocks, tables, and links numbered `[text][n]` with their addresses
 listed at the end, so an agent can say "open 3".
@@ -30,8 +30,8 @@ tools/dev.sh https://example.com/                               # develop: each 
 bazel-bin/lector --mcp                                          # a tool for agents, over MCP (see below)
 ```
 
-`-v` prints timings and counts on standard error. `//:lector_fast` is the same source, unproved, at O3, only to
-compare speed.
+`-v` prints timings and counts on standard error. `//:lector` is built at O3, which keeps its theorem
+(docs/SOUNDNESS.md); `//:lector_fast` is the same source unproved, only to compare speed.
 
 Tested with Rattle commit `3237c1496` and the compiler whose SHA-256 is
 `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`, the build that four independent bootstraps agreed
@@ -49,37 +49,50 @@ passes the other five on, the invisible sentence included.
 
 ## What is proved, and what is not
 - **Proved:** memory safety for any input, the network code and the cryptography included (the build writes
-  `lector.theorem`, 10.6 MB, and `lector.verdict`). The source is in Rattle's Rust dialect, so an overflow or a bad
+  `lector.theorem`, 38 MB, and `lector.verdict`). The source is in Rattle's Rust dialect, so an overflow or a bad
   index aborts the program instead of running on. One such abort, on a record that arrived in two pieces, was the
   first bug that real sites found; it stopped the program instead of reading the wrong memory.
-- **Not proved yet:** that it never aborts, that it always ends, or anything about what the output means.
+- **Not proved yet:** that it never aborts, that it always ends, or anything about what the output means. The first
+  exception is zstd's four-stream Huffman loop (`src/huf4.rt`), in plain Rattle: it is proved to never abort and to
+  end, so it has no run-time check.
+  docs/SOUNDNESS.md says what the proof rests on, and how the rest is tested instead (test vectors, x509-limbo,
+  fuzzing with libFuzzer and by processes, a constant-time check under Valgrind).
 - **Not caught:** text hidden by a CSS class or by an external style sheet (`class="visually-hidden"`), and pages that
   build their text with JavaScript.
 - Input is taken as UTF-8.
 
 ## Security: what the TLS does and does not do
-Written from RFC 8446 (TLS 1.3), RFC 5246, 8422, 7627, 5288, 7905 and 5746 (TLS 1.2 with ECDHE, the extended master
-secret and AEAD only), RFC 7748 (X25519), RFC 5903 and NIST SP 800-56A (P-256), RFC 8439 (ChaCha20-Poly1305), FIPS 197
-and SP 800-38D (AES-GCM), FIPS 180-4 (SHA-256), RFC 2104 and 5869 (HMAC, HKDF). `lector --selftest` checks every
-primitive against the test vectors published with those standards (26 of 26 pass). docs/TLS12.md has the sources and
-the measurements of the TLS 1.2 and P-256 step.
+Written from RFC 8446 (TLS 1.3), RFC 5246, 8422, 7627, 5288, 7905 and 5746 (TLS 1.2 with ECDHE or RSA key exchange,
+the extended master secret and AEAD only), RFC 10024 (X25519MLKEM768), FIPS 203 (ML-KEM) and FIPS 204 (ML-DSA), RFC
+7748 (X25519), RFC 5903 and NIST SP 800-56A (P-256), RFC 8439 (ChaCha20-Poly1305), FIPS 197 and SP 800-38D (AES-GCM),
+FIPS 180-4 (SHA-256, SHA-384, SHA-512), RFC 2104 and 5869 (HMAC, HKDF), RFC 5280 and 9525 (certificates and names),
+RFC 8017 (RSA) and SEC 1 (ECDSA). `lector --selftest` checks every primitive against the test vectors published with
+those standards (51 of 51 pass), and the signature and AEAD checks agree with all 2,459 Wycheproof vectors that have
+a definite answer (`tools/wycheproof.py`). The certificate checks agree with 9,733 of the 9,769 x509-limbo cases they
+can run (`tools/limbo.py`; the 36 left are listed in docs/CERTS.md). docs/TLS12.md has the sources and the
+measurements of the TLS 1.2 and P-256 step; docs/PQC-RATTLE.md what lector took from pqc-rattle (AES, ML-KEM,
+ML-DSA, SHA-3).
 
 - **It encrypts, and it checks the handshake:** a record that was changed is refused, and the server's Finished
   message must match the whole handshake.
-- **It does not check the certificate yet.** Nothing proves that the server is the site it claims to be, so someone on
-  the network path could stand in for it and serve another page. Checking the certificate chain (X.509, RSA and
-  ECDSA signatures, the system's root certificates) is the next step. Until then, do not use lector where a forged
-  page would do harm.
-- **With TLS 1.2 the server also signs its key exchange**, and that signature is not checked either: the same gap as
-  the certificate, closed by the same step. A TLS 1.2 answer from a server that marks it as a downgrade from TLS 1.3
-  (RFC 8446, 4.1.3) is refused.
-- **AES is not constant time** (its S-box lookups depend on the key and data). lector offers ChaCha20-Poly1305 first,
-  which is, and 12 of the 13 servers tried chose it.
-- **Not supported yet:** a HelloRetryRequest for any group but P-256, TLS 1.2 without ECDHE or with CBC suites,
-  client certificates, brotli and zstd bodies (lector asks for gzip and deflate only), HTTP/2.
-- **lector presents itself as Chrome 159** (its name and its request headers, captured from Chrome), since some
-  sites answer nothing else; `LECTOR_IDENTITY=lector` sends its own name. Its TLS and HTTP are still its own, which
-  some bot filters see (docs/CHROME.md).
+- **It checks who the server is.** The certificate chain must lead to a root of the system's bundle, every certificate
+  must be valid now, every issuer a CA allowed to sign it, the host must be a name of the certificate's
+  subjectAltName, every issuer's name constraints must allow the names under it, and the server must sign the
+  handshake with the certificate's key (CertificateVerify in TLS 1.3, ServerKeyExchange in TLS 1.2). RSA 2048 to 8192
+  bits, ECDSA P-256 and P-384, ML-DSA-44, -65 and -87. docs/CERTS.md has every rule and its source. **Not checked:** revocation, Certificate
+  Transparency, and missing intermediates are not fetched.
+- A TLS 1.2 answer from a server that marks it as a downgrade from TLS 1.3 (RFC 8446, 4.1.3) is refused.
+- **The key exchange resists a future quantum computer:** X25519MLKEM768 (ML-KEM-768 beside X25519) is offered first,
+  as Chrome does; Google, Cloudflare, Facebook and Wikipedia chose it.
+- **Secrets are handled in constant time, as far as Valgrind sees** (ctgrind, `tools/ct/`): AES-GCM (bitsliced, from
+  pqc-rattle, with a GHASH after BearSSL's), ChaCha20-Poly1305, X25519, P-256, HMAC and HKDF, ML-KEM. This is a check
+  of rustc's build of the same source, not a proof (docs/SOUNDNESS.md).
+- **Not supported:** a HelloRetryRequest for any group but P-256, the four CBC suites (offered as Chrome offers them,
+  refused if chosen), client certificates.
+- **lector presents itself as Chrome 159**, its TLS and HTTP/2 included: the same JA4 and HTTP/2 fingerprint as
+  Chrome 159, GREASE, a random extension order, ECH GREASE, ALPS, certificate compression with brotli, Chrome's
+  headers, and gzip, deflate, br and zstd bodies unpacked (docs/CHROME.md). `LECTOR_IDENTITY=lector` sends its own
+  name and preferences instead.
 - **Nothing here has been audited.** The cryptography is new code, checked by test vectors and by real servers only.
 
 ## Fetching real sites
@@ -104,6 +117,9 @@ the measurements of the TLS 1.2 and P-256 step.
 The network takes nearly all of the time. Against `curl` (OpenSSL) on the same pages, three runs each, lector took
 about as long as curl's download alone. `curl --compressed | html2text` was faster on Wikipedia (0.35 s against
 0.45 s) because it downloads the page gzipped; lector did not ask for compression then (it does now, docs/CHROME.md).
+Measured again the same night, now that lector asks for gzip, deflate, brotli and zstd and speaks HTTP/2: median of
+7 runs taken in turn, lector 338 ms against 343 ms for `curl --compressed | html2text` on Wikipedia, and within 20 ms
+of it on Hacker News, anthropic.com, MDN and BBC News (WINS.md).
 
 ## Converting saved pages
 Conversion alone, no network. 2026-12-19, Intel Core Ultra 7 270K Plus, average of 20 runs, process start included. Pages saved from the sites that
@@ -165,13 +181,16 @@ claude mcp add --scope user lector -- /path/to/lector/bazel-bin/lector --mcp
 
 Measured with Claude Code 2.1.318: it reads Wikipedia's Romania page in one call (38,996 characters of 173,807, with
 the note naming the next part). [docs/MCP.md](docs/MCP.md) has the sources, the choices and the tests
-(`tools/mcp_test.py`). The certificate is not checked yet (see Security above).
+(`tools/mcp_test.py`). The certificate is checked (see Security above).
 
 ## Next steps
-1. Check the server's certificate: X.509, RSA and ECDSA signatures, the system's root certificates.
+1. ~~Check the server's certificate: X.509, RSA and ECDSA signatures, the system's root certificates.~~ Done
+   (docs/CERTS.md).
 2. ~~Ask for gzip and decompress it with Rattle's verified zlib.~~ Done (docs/CHROME.md).
-3. Compare with other tools for agents (Jina Reader, the fetch server, headless Chrome), as BENCHMARK.md says.
-4. Contracts: never aborts, always ends, and no character that the input hides reaches the output.
+3. ~~Look like Chrome down to TLS and HTTP/2, with brotli and zstd.~~ Done (docs/CHROME.md).
+4. A JavaScript parser and interpreter, for the pages that build their text with scripts (docs/VISION.md).
+5. Compare with other tools for agents (Jina Reader, the fetch server, headless Chrome), as BENCHMARK.md says.
+6. Contracts: never aborts, always ends, and no character that the input hides reaches the output.
 
 ## License
 The code is under the [GNU Affero General Public License, version 3](LICENSE) only (`AGPL-3.0-only`). You may use,

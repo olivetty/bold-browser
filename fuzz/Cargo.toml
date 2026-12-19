@@ -1,0 +1,21 @@
+# lector's parsers built by cargo as a library (fuzz/src/lib.rs), for cargo-fuzz only. The proved build is Bazel's.
+[package]
+name = "lector"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+aes = { path = "pqc/aes" }
+mlkem = { path = "pqc/mlkem" }
+mldsa = { path = "pqc/mldsa" }
+sha3 = { path = "pqc/sha3" }
+common = { path = "shim/common" }
+inflate = { path = "shim/inflate" }
+
+[workspace]
+members = ["."]
+exclude = ["fuzz"]

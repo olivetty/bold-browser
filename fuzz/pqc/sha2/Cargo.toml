@@ -1,0 +1,12 @@
+# pqc-rattle's sha2 crate as cargo builds it, for cargo-fuzz only. Its source is third_party/pqc-rattle/sha2.
+[package]
+name = "sha2"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "../../../third_party/pqc-rattle/sha2/src/lib.rs"
+
+[dependencies]
+

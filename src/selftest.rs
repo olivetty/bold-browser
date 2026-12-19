@@ -3,10 +3,21 @@
 
 //! `lector --selftest`: the cryptography against the test vectors published with each standard.
 
-use crate::aes::{Aes128, AesGcm};
+use crate::brotli;
+use crate::h2;
+use crate::zstd;
+use crate::http;
+use crate::modular::{below, from_be, to_be, Modulus};
+use crate::tls;
+use crate::x509;
+use crate::signature::{self, Hash, Key, Scheme};
+use crate::sha512::{sha384, sha512};
+use crate::gcm::AesGcm;
+use crate::kdf;
 use crate::chacha;
 use crate::gzip;
 use crate::p256;
+use crate::rsa;
 use crate::sha256::{hkdf_expand, hkdf_extract, hmac, prf, sha256};
 use crate::x25519::{public_key, x25519};
 
@@ -93,6 +104,12 @@ pub fn run() -> bool {
     println!("lector --selftest");
 
     check("SHA-256 \"abc\" (FIPS 180-4)", same(&sha256(b"abc"), &hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")), &mut p, &mut f);
+    check("SHA-384 \"abc\" (FIPS 180-4)", same(&sha384(b"abc"), &hex("cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7")), &mut p, &mut f);
+    check("SHA-512 \"abc\" (FIPS 180-4)", same(&sha512(b"abc"), &hex("ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")), &mut p, &mut f);
+    let a112 = vec![b'a'; 112];
+    let a239 = vec![b'a'; 239];
+    check("SHA-512, 112 bytes (padding takes a second block)", same(&sha512(&a112), &hex("c01d080efd492776a1c43bd23dd99d0a2e626d481e16782e75d54c2503b5dc32bd05f0f1ba33e568b88fd2d970929b719ecbb152f58f130a407c8830604b70ca")), &mut p, &mut f);
+    check("SHA-384, 239 bytes", same(&sha384(&a239), &hex("e247c35f4bc1aa38026f8880c8c97305545d00d3f859e00c57d1c1f0a176b3c6b749c4eb081f08bd0fba500969cd056a")), &mut p, &mut f);
     check("SHA-256 empty", same(&sha256(b""), &hex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")), &mut p, &mut f);
     check(
         "SHA-256 two blocks (FIPS 180-4)",
@@ -180,21 +197,93 @@ pub fn run() -> bool {
     tampered[0] ^= 1;
     check("ChaCha20-Poly1305 refuses a changed byte", chacha::open(&aead_key, &aead_nonce, &aad, &tampered).is_none(), &mut p, &mut f);
 
-    let aes = Aes128::new(&arr16(&hex("000102030405060708090a0b0c0d0e0f")));
+    let aes128 = aes::Aes::new(&hex("000102030405060708090a0b0c0d0e0f"));
     check(
         "AES-128 (FIPS 197, C.1)",
-        same(&aes.encrypt(&arr16(&hex("00112233445566778899aabbccddeeff"))), &hex("69c4e0d86a7b0430d8cdb78070b4c55a")),
+        same(&aes128.encrypt(&arr16(&hex("00112233445566778899aabbccddeeff"))), &hex("69c4e0d86a7b0430d8cdb78070b4c55a")),
         &mut p,
         &mut f,
     );
-    let gcm = AesGcm::new(&[0u8; 16]);
+    let aes256 = aes::Aes::new(&hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"));
+    check(
+        "AES-256 (FIPS 197, C.3)",
+        same(&aes256.encrypt(&arr16(&hex("00112233445566778899aabbccddeeff"))), &hex("8ea2b7ca516745bfeafc49904b496089")),
+        &mut p,
+        &mut f,
+    );
+    check(
+        "HMAC-SHA-384 (RFC 4231, case 2)",
+        same(
+            &kdf::hmac(Hash::Sha384, b"Jefe", b"what do ya want for nothing?"),
+            &hex("af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649"),
+        ),
+        &mut p,
+        &mut f,
+    );
+    // RSA key exchange of TLS 1.2: RSAES-PKCS1-v1_5 encryption of a premaster secret with fixed padding, against
+    // the same computed by Python's pow(em, 65537, n) for a key made by `openssl genrsa 2048` (2026-12-19).
+    {
+        let n = hex("a1416b2eb12379904ac31a0da2eb31205718edee835b25bc0cdde4d4886599e884ca55bb38ae25f799aa06fc32b73a68778fd653b66d542f2be9b343321b70897c8e6ff1783fdf65d4a656a6d2bcf3a0e18dce6d3e6ed71a6edb2361fb4311a9399d2d81622af5f52ec27cbd6bc32252170f499e4674c8c438532f9dbd6826429813d5a97d44b2427f51389048945745f7cc986effb5edbd930e61e87b29a044dfd62365f62a058decc44423b51483835b09a25d655ff7d845188f86510cca1bbd51db1a08a934e42c55c99bf977f4c07ace2440a3372195f485fce5989c0f00f3885e4b5e005153caa4b25bde5bc57d7f4e08de627af7893a01482f9d527227");
+        let expected = hex("921017e71ee286c1a2f7ffbe4f66d730c207b94b38521b1c01ea22c8b69cf75566353a0dc882bcf5bd3aff9bbfd9d382968b5d7fe27921367a0f054490274fa0b20eb79deda81967af87b730785fbb5acef6a717c72dfe892293a7e87f2119be05a65226a11f559790acd25ab60593ba625cc529c1c1bb6c20795a48a3150a484fba462773f08be7430203251aafd200b7a4a07e9d68bce434987b3f86f9e8711d1c33243eed4e96313769e39200b0b76fafdc17ab41fcc807c5e171378e8c9b856ddbbe37eda01496c0504cffed4650e5faa7bbc97e70cb2d46bab7026418e741e6d532ca310c9f7e33cc60dab2cc98ef1484beae17db76f5f3752680f18ec0");
+        let mut message = vec![3u8, 3];
+        let mut i = 1;
+        while i < 47 {
+            message.push(i as u8);
+            i += 1;
+        }
+        let mut pad = Vec::new();
+        i = 0;
+        while i < 256 - 3 - 48 {
+            pad.push(((i * 7) % 255 + 1) as u8);
+            i += 1;
+        }
+        let sealed = rsa::encrypt_pkcs1(&n, &[1, 0, 1], &message, &pad);
+        check("RSA PKCS#1 v1.5 encryption, 2048 (premaster secret)", sealed == Some(expected), &mut p, &mut f);
+        pad[0] = 0;
+        check("RSA PKCS#1 v1.5 encryption: a zero padding byte refused", rsa::encrypt_pkcs1(&n, &[1, 0, 1], &message, &pad).is_none(), &mut p, &mut f);
+    }
+    // ML-KEM-768 key generation, NIST ACVP-Server case 26 (from pqc-rattle's vectors/mlkem.txt), compared by the
+    // SHA-256 of the keys; then an encapsulation and decapsulation that must agree, and a damaged ciphertext that must
+    // give another key (implicit rejection, FIPS 203 7.3).
+    let (ek, dk) = mlkem::keygen(
+        &mlkem::MLKEM768,
+        &arr32(&hex("662f991d44c84d2580dd89393968ec2ddd33b905195c3596ec5293cd714f78cb")),
+        &arr32(&hex("c843f5583d31b7593c28859da3a127764d124352b6a7cc5b87d74ffc22894e05")),
+    );
+    check(
+        "ML-KEM-768 key generation (ACVP case 26)",
+        same(&sha256(&ek), &hex("1d36fae0368a910719b0a7f18524d0c4d4bad9f531a6b83d1b61ad2c37e1b165"))
+            && same(&sha256(&dk), &hex("c9080ab64d442e821563837d4212f611ee0f7cdeca271e7f9623a4c7dd2c5a6a")),
+        &mut p,
+        &mut f,
+    );
+    let (agreed, rejected) = match mlkem::encaps(&mlkem::MLKEM768, &ek, &[7u8; 32]) {
+        Some((c, k)) => {
+            let mut bad = c.clone();
+            bad[100] ^= 1;
+            let back = mlkem::decaps(&mlkem::MLKEM768, &dk, &c);
+            let other = mlkem::decaps(&mlkem::MLKEM768, &dk, &bad);
+            (back == Some(k), other.is_some() && other != Some(k))
+        }
+        None => (false, false),
+    };
+    check("ML-KEM-768 decapsulation finds the encapsulated key", agreed, &mut p, &mut f);
+    check("ML-KEM-768 gives another key for a damaged ciphertext", rejected, &mut p, &mut f);
+    let zero_key = [0u8; 16];
+    let sealed_zero = match AesGcm::new(&zero_key) {
+        Some(g) => g.seal(&[0u8; 12], b"", &[0u8; 16]),
+        None => Vec::new(),
+    };
     check(
         "AES-128-GCM (GCM spec, case 2)",
-        same(&gcm.seal(&[0u8; 12], b"", &[0u8; 16]), &hex("0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf")),
+        same(&sealed_zero, &hex("0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf")),
         &mut p,
         &mut f,
     );
-    let gcm = AesGcm::new(&arr16(&hex("feffe9928665731c6d6a8f9467308308")));
+    let gcm = match AesGcm::new(&hex("feffe9928665731c6d6a8f9467308308")) {
+        Some(g) => g,
+        None => return false,
+    };
     let gcm_plain = hex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39");
     let gcm_aad = hex("feedfacedeadbeeffeedfacedeadbeefabaddad2");
     let gcm_nonce = arr12(&hex("cafebabefacedbaddecaf888"));
@@ -250,6 +339,42 @@ pub fn run() -> bool {
 
 
     // gzip and DEFLATE: vectors made by Python's zlib (the reference implementation), one per kind of block.
+    {
+        let key = Key::Rsa(hex("00a2b451a07d0aa5f96e455671513550514a8a5b462ebef717094fa1fee82224e637f9746d3f7cafd31878d80325b6ef5a1700f65903b469429e89d6eac8845097b5ab393189db92512ed8a7711a1253facd20f79c15e8247f3d3e42e46e48c98e254a2fe9765313a03eff8f17e1a029397a1fa26a8dce26f490ed81299615d9814c22da610428e09c7d9658594266f5c021d0fceca08d945a12be82de4d1ece6b4c03145b5d3495d4ed5411eb878daf05fd7afc3e09ada0f1126422f590975a1969816f48698bcbba1b4d9cae79d460d8f9f85e7975005d9bc22c4e5ac0f7c1a45d12569a62807d3b9a02e5a530e773066f453d1f5b4c2e9cf7820283f742b9d5"), hex("010001"));
+        let message = Vec::new();
+        let mut sig = hex("840f5dac53106dd1f9c57219224cf51289290c42f20466875ba8e830ac5690e541536fcc8ab03b731f82bf66d83f194e7e180b3963ec7a2f3f7904a7ce49aed47da4d4b79421eaf937d301b3e696169297b797c32c076a12be4de0b58e003c5123051a84a10c62f8dac2f42a8640008eb3c7cccd6760ff5b51b689763922582845f048fb8150e5a7a6ca2eccc7bdc85349ad5b26c52137a79fa3fe5c29ab5cd7615013219c1941b6708e9c3c23feff5febaf0c8ebca5750b54e3e6e99a3e876b396f27860b7f3ec4e9191703c6332d944f6f69751167680c79c4f6b57f1cc8755d24b6ec158ccdbacdb23107a33cb6b332516c13274d1f9dccc21dced869e486");
+        check("RSA PKCS#1 v1.5 2048, SHA-256, valid (Wycheproof rsa_signature_2048_sha256 #1)", signature::verify(&key, Scheme::Pkcs1(Hash::Sha256), &message, &sig), &mut p, &mut f);
+        let last = sig.len() - 1;
+        sig[last] ^= 1;
+        check("RSA PKCS#1 v1.5 2048, SHA-256, one bit changed: refused", !signature::verify(&key, Scheme::Pkcs1(Hash::Sha256), &message, &sig), &mut p, &mut f);
+    }
+    {
+        let key = Key::Rsa(hex("00a2b451a07d0aa5f96e455671513550514a8a5b462ebef717094fa1fee82224e637f9746d3f7cafd31878d80325b6ef5a1700f65903b469429e89d6eac8845097b5ab393189db92512ed8a7711a1253facd20f79c15e8247f3d3e42e46e48c98e254a2fe9765313a03eff8f17e1a029397a1fa26a8dce26f490ed81299615d9814c22da610428e09c7d9658594266f5c021d0fceca08d945a12be82de4d1ece6b4c03145b5d3495d4ed5411eb878daf05fd7afc3e09ada0f1126422f590975a1969816f48698bcbba1b4d9cae79d460d8f9f85e7975005d9bc22c4e5ac0f7c1a45d12569a62807d3b9a02e5a530e773066f453d1f5b4c2e9cf7820283f742b9d5"), hex("010001"));
+        let message = Vec::new();
+        let mut sig = hex("4f01e0c12b08625ecac89a69231906edf826380f37c959a96690d046316d68ffce9d5c471694fcebfc6b45534864689256e4fc81c78e583f675d0c94b449647451e81beff01a11a516d5e5ce3f1a910437cb8a3a5096b19fb15f4524a35b23d89cdba12cf5b71aac1047b28c562df7c5542c34ce23a182cf7e0e231934b17294799d44877a1d68ef1b8f073619b7618e6b7c22db20030d98cf591ffc3d4da5f58613ecd5ecfc3b40a1d02f40891ca43695cd4c088b05a8054c89c595a47e274816f35384226f74459ee63e25a1bfc03c360490552ec38343f8ace502f065303b00bc0ec320711b211fde92e57feb9013c3609342495ec0d7cabdec21e54acc38");
+        check("RSA-PSS 2048, SHA-256, valid (Wycheproof rsa_pss_2048_sha256_mgf1_32 #1)", signature::verify(&key, Scheme::Pss(Hash::Sha256), &message, &sig), &mut p, &mut f);
+        let last = sig.len() - 1;
+        sig[last] ^= 1;
+        check("RSA-PSS 2048, SHA-256, one bit changed: refused", !signature::verify(&key, Scheme::Pss(Hash::Sha256), &message, &sig), &mut p, &mut f);
+    }
+    {
+        let key = Key::P256(hex("0404aaec73635726f213fb8a9e64da3b8632e41495a944d0045b522eba7240fad587d9315798aaa3a5ba01775787ced05eaaf7b4e09fc81d6d1aa546e8365d525d"));
+        let message = Vec::new();
+        let mut sig = hex("3045022100b292a619339f6e567a305c951c0dcbcc42d16e47f219f9e98e76e09d8770b34a02200177e60492c5a8242f76f07bfe3661bde59ec2a17ce5bd2dab2abebdf89a62e2");
+        check("ECDSA P-256, SHA-256, valid (Wycheproof ecdsa_secp256r1_sha256 #1)", signature::verify(&key, Scheme::Ecdsa(Hash::Sha256), &message, &sig), &mut p, &mut f);
+        let last = sig.len() - 1;
+        sig[last] ^= 1;
+        check("ECDSA P-256, SHA-256, one bit changed: refused", !signature::verify(&key, Scheme::Ecdsa(Hash::Sha256), &message, &sig), &mut p, &mut f);
+    }
+    {
+        let key = Key::P384(hex("0429bdb76d5fa741bfd70233cb3a66cc7d44beb3b0663d92a8136650478bcefb61ef182e155a54345a5e8e5e88f064e5bc9a525ab7f764dad3dae1468c2b419f3b62b9ba917d5e8c4fb1ec47404a3fc76474b2713081be9db4c00e043ada9fc4a3"));
+        let message = Vec::new();
+        let mut sig = hex("3064023032401249714e9091f05a5e109d5c1216fdc05e98614261aa0dbd9e9cd4415dee29238afbd3b103c1e40ee5c9144aee0f02304326756fb2c4fd726360dd6479b5849478c7a9d054a833a58c1631c33b63c3441336ddf2c7fe0ed129aae6d4ddfeb753");
+        check("ECDSA P-384, SHA-384, valid (Wycheproof ecdsa_secp384r1_sha384 #1)", signature::verify(&key, Scheme::Ecdsa(Hash::Sha384), &message, &sig), &mut p, &mut f);
+        let last = sig.len() - 1;
+        sig[last] ^= 1;
+        check("ECDSA P-384, SHA-384, one bit changed: refused", !signature::verify(&key, Scheme::Ecdsa(Hash::Sha384), &message, &sig), &mut p, &mut f);
+    }
     check("gzip, a stored block", same(&gzip::gunzip(&hex("1f8b0800000000000403010d00f2ff68656c6c6f2c206c6563746f725d7c3f900d000000")).unwrap_or_default(), b"hello, lector"), &mut p, &mut f);
     check("gzip, a fixed Huffman block", same(&gzip::gunzip(&hex("1f8b0800000000000203cb48cdc9c9d751c840a17252934bf28b00cd78b8a61b000000")).unwrap_or_default(), b"hello, hello, hello, lector"), &mut p, &mut f);
     let unpacked = gzip::gunzip(&hex(concat!("1f8b0800000000000203edcb4b0180201045d12a2f81052ce18202a8082830ca574def8470c9fa9e2b8cc255ec72608ed40236ba", "b1177f2650551199b393ef8395f408d171c71dff8d27c9ce3f9819359b0d365b15a75705387b158afcea347c56a17f56ac030000"))).unwrap_or_default();
@@ -263,4 +388,215 @@ pub fn run() -> bool {
 
     println!("{} passed, {} failed", p, f);
     f == 0
+}
+
+/// Runs signature test vectors, one per line: scheme (pkcs1, pss, p256, p384), hash (sha256, sha384, sha512), key, RSA
+/// exponent or "-", message, signature (all hex, "-" for empty), the expected result (valid, invalid, acceptable),
+/// and a name. lector's answer must match every valid and invalid one; "acceptable" ones may go either way.
+pub fn vectors(path: &str) -> bool {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("cannot read {}: {}", path, e);
+            return false;
+        }
+    };
+    let mut agree = 0;
+    let mut disagree = 0;
+    let mut acceptable = 0;
+    for line in text.lines() {
+        let f: Vec<&str> = line.split(' ').collect();
+        if f.len() < 8 {
+            continue;
+        }
+        let field = |s: &str| if s == "-" { Vec::new() } else { hex(s) };
+        if f[0] == "gcm" || f[0] == "chacha" {
+            // AEAD: f[2] key, f[3] nonce, f[4] additional data, f[5] message, f[6] ciphertext and tag.
+            let (key, nonce, aad, msg, sealed) = (field(f[2]), field(f[3]), field(f[4]), field(f[5]), field(f[6]));
+            let mut n = [0u8; 12];
+            let mut k = 0;
+            while k < 12 && k < nonce.len() {
+                n[k] = nonce[k];
+                k += 1;
+            }
+            let opened = if f[0] == "gcm" {
+                match AesGcm::new(&key) {
+                    Some(g) => g.open(&n, &aad, &sealed),
+                    None => None,
+                }
+            } else {
+                let mut ck = [0u8; 32];
+                k = 0;
+                while k < 32 && k < key.len() {
+                    ck[k] = key[k];
+                    k += 1;
+                }
+                chacha::open(&ck, &n, &aad, &sealed)
+            };
+            let resealed = match (f[0] == "gcm", AesGcm::new(&key)) {
+                (true, Some(g)) => g.seal(&n, &aad, &msg),
+                _ => Vec::new(),
+            };
+            let ok = match &opened {
+                Some(m) => same(m, &msg) && (f[0] != "gcm" || same(&resealed, &sealed)),
+                None => false,
+            };
+            if f[7] == "acceptable" {
+                acceptable += 1;
+            } else if ok == (f[7] == "valid") {
+                agree += 1;
+            } else {
+                disagree += 1;
+                if disagree <= 5 {
+                    println!("  WRONG {} {} (expected {}, lector said {})", f[0], f[8], f[7], if ok { "valid" } else { "invalid" });
+                }
+            }
+            continue;
+        }
+        let hash = match f[1] {
+            "sha384" => Hash::Sha384,
+            "sha512" => Hash::Sha512,
+            _ => Hash::Sha256,
+        };
+        let key = match f[0] {
+            "p256" => Key::P256(field(f[2])),
+            "p384" => Key::P384(field(f[2])),
+            _ => Key::Rsa(field(f[2]), field(f[3])),
+        };
+        let scheme = match f[0] {
+            "pkcs1" => Scheme::Pkcs1(hash),
+            "pss" => Scheme::Pss(hash),
+            _ => Scheme::Ecdsa(hash),
+        };
+        let ok = signature::verify(&key, scheme, &field(f[4]), &field(f[5]));
+        if f[6] == "acceptable" {
+            acceptable += 1;
+        } else if ok == (f[6] == "valid") {
+            agree += 1;
+        } else {
+            disagree += 1;
+            if disagree <= 5 {
+                println!("  WRONG {} {} (expected {}, lector said {})", f[0], f[7], f[6], if ok { "valid" } else { "invalid" });
+            }
+        }
+    }
+    println!("{} agree, {} disagree, {} acceptable (either way)", agree, disagree, acceptable);
+    disagree == 0 && agree > 0
+}
+
+/// `lector --fuzz KIND FILE`: runs one parser on the bytes of FILE, for a fuzzer that watches for panics and hangs.
+/// The kinds brotli-out and zstd-out also write what they decode, for tools/decoders.py.
+/// "modpow" instead reads lines "m a e" (hex) and prints a^e mod m, to compare with another implementation.
+/// Runs the parser of one kind on any bytes, for `lector --fuzz KIND FILE` (fuzz/src/lib.rs does the same for
+/// cargo-fuzz). False for a kind that is not a parser.
+pub fn exercise(kind: &str, data: &[u8]) -> bool {
+    if kind == "gzip" {
+        let _ = gzip::gunzip(data);
+    } else if kind == "deflate" {
+        let _ = gzip::undeflate(data);
+    } else if kind == "x509" {
+        x509::exercise(data);
+    } else if kind == "tls" {
+        tls::exercise(data);
+    } else if kind == "http" {
+        http::exercise(data);
+    } else if kind == "h2" {
+        h2::exercise(data);
+    } else if kind == "brotli" {
+        let _ = brotli::decompress(data, 1 << 24);
+    } else if kind == "zstd" {
+        let _ = zstd::decompress(data, 1 << 24);
+    } else {
+        return false;
+    }
+    true
+}
+
+pub fn fuzz(kind: &str, path: &str) -> bool {
+    let data = match std::fs::read(path) {
+        Ok(d) => d,
+        Err(e) => {
+            println!("cannot read {}: {}", path, e);
+            return false;
+        }
+    };
+    if kind == "brotli-out" || kind == "zstd-out" {
+        // The decoded bytes on standard output, for tools/decoders.py to compare with the reference decoders.
+        let out = if kind == "brotli-out" { brotli::decompress(&data, 1 << 26) } else { zstd::decompress(&data, 1 << 26) };
+        return match out {
+            Ok(bytes) => std::io::Write::write_all(&mut std::io::stdout(), &bytes).is_ok(),
+            Err(e) => {
+                eprintln!("{}", e);
+                false
+            }
+        };
+    }
+    if exercise(kind, &data) {
+        // One of the parsers ran.
+    } else if kind == "modpow" {
+        let text = String::from_utf8_lossy(&data).to_string();
+        for line in text.lines() {
+            let f: Vec<&str> = line.split(' ').collect();
+            if f.len() != 3 {
+                continue;
+            }
+            let answer = match Modulus::new(&hex(f[0])) {
+                Some(m) => match from_be(&hex(f[1]), m.limbs()) {
+                    Some(a) if below(&a, &m.m) => {
+                        let r = m.leave(&m.pow(&m.enter(&a), &hex(f[2])));
+                        let bytes = to_be(&r, 4 * m.limbs());
+                        let mut s = String::new();
+                        let mut i = 0;
+                        while i < bytes.len() {
+                            s.push_str(&format!("{:02x}", bytes[i]));
+                            i += 1;
+                        }
+                        s
+                    }
+                    _ => String::from("-"),
+                },
+                None => String::from("-"),
+            };
+            println!("{}", answer);
+        }
+    } else {
+        println!("unknown kind {}: gzip, deflate, x509, tls, http, h2, brotli, zstd, brotli-out, zstd-out or modpow", kind);
+        return false;
+    }
+    true
+}
+
+/// `lector --limbo FILE`: certificate-path cases of x509-limbo, one per line: id, seconds since 1970, the server's
+/// name, the trusted certificates, the intermediates and the server's certificate (hex DER, lists joined by commas,
+/// "-" for none). Prints each id with "ok" or lector's reason for refusing; tools/limbo.py compares with the answers.
+pub fn limbo(path: &str) -> bool {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("cannot read {}: {}", path, e);
+            return false;
+        }
+    };
+    for line in text.lines() {
+        let f: Vec<&str> = line.split(' ').collect();
+        if f.len() != 6 {
+            continue;
+        }
+        let list = |s: &str| -> Vec<Vec<u8>> {
+            if s == "-" {
+                Vec::new()
+            } else {
+                s.split(',').map(hex).collect()
+            }
+        };
+        let now: i64 = f[1].parse().unwrap_or(0);
+        let roots = list(f[3]);
+        let mut chain = list(f[5]);
+        chain.extend(list(f[4]));
+        match x509::check_chain(&chain, f[2], &roots, now) {
+            Ok(_) => println!("{} ok", f[0]),
+            Err(e) => println!("{} {}", f[0], e),
+        }
+    }
+    true
 }

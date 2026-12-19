@@ -402,7 +402,7 @@ fn inline(s: &[u8], base: u8, color: [u8; 3], out: &mut Vec<Ch>) {
                 }
             }
         }
-        let (cp, len) = crate::utf8(s, i, s.len());
+        let (cp, len) = crate::html::utf8(s, i, s.len());
         let style = if code {
             MONO
         } else if bold {
@@ -422,7 +422,7 @@ fn inline(s: &[u8], base: u8, color: [u8; 3], out: &mut Vec<Ch>) {
 fn plain(s: &[u8], style: u8, color: [u8; 3], out: &mut Vec<Ch>) {
     let mut i = 0;
     while i < s.len() {
-        let (cp, len) = crate::utf8(s, i, s.len());
+        let (cp, len) = crate::html::utf8(s, i, s.len());
         out.push(Ch { cp, style, color, link: 0 });
         i += if len == 0 { 1 } else { len };
     }
@@ -798,7 +798,7 @@ impl Page {
         let mut pen = x;
         let mut i = 0;
         while i < text.len() {
-            let (cp, len) = crate::utf8(text, i, text.len());
+            let (cp, len) = crate::html::utf8(text, i, text.len());
             i += if len == 0 { 1 } else { len };
             let mut font = MONO;
             let mut gid = self.fonts[MONO as usize].glyph_index(cp);

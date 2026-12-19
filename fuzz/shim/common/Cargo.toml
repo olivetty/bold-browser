@@ -1,0 +1,6 @@
+# Stands in for Rattle's examples/zlib/common under cargo-fuzz only (see fuzz/src/lib.rs).
+[package]
+name = "common"
+version = "0.0.0"
+edition = "2021"
+publish = false
