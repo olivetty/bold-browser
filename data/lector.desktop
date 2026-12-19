@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=lector
+GenericName=Web reader
+Comment=Read web pages as Markdown: in a window for people, over MCP for AI agents
+Exec=@BIN@ --window %u
+TryExec=@BIN@
+Icon=lector
+Terminal=false
+StartupNotify=false
+StartupWMClass=lector
+Categories=Network;WebBrowser;
+Keywords=web;reader;markdown;browser;agent;mcp;
+Actions=develop;
+
+[Desktop Action develop]
+Name=Develop: rebuild on each save
+Exec=@REPO@/tools/dev.sh

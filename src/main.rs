@@ -27,10 +27,12 @@ mod gzip;
 mod html;
 mod html_tables;
 mod huf4;
+mod icon;
 mod h2;
 mod hpack;
 mod keys;
 mod keysym_table;
+mod loader;
 mod mcp;
 mod modular;
 mod p256;
@@ -101,7 +103,8 @@ fn fetch(address: &[u8], public_only: bool) -> Result<Fetched, String> {
     Ok(Fetched { text, urls, url: response.url, status: response.status, bytes: timing.bytes })
 }
 
-const USAGE: &str = "usage: lector [-v] URL                 fetch a page and print it as Markdown
+const USAGE: &str = "usage: lector                          with a display, the window (as its launcher starts it)
+       lector [-v] URL                 fetch a page and print it as Markdown
        lector [-v] --stdin [URL] < page.html   convert a saved page (URL makes links absolute)
        lector --mcp [--allow-private]          serve the tool `read` to AI agents over MCP (stdin and stdout)
        lector --selftest                       check the cryptography and decoders against published test vectors
@@ -109,6 +112,7 @@ const USAGE: &str = "usage: lector [-v] URL                 fetch a page and pri
        lector --parse PAGE.html                time HTML tree construction on a saved page
        lector --tree CASES                     build the trees of tools/wpt_tree.py's cases and print them
        lector --window [URL]                   read pages in a window that lector draws itself (X11)
+       lector --window --tabs LIST [URL]       the same, with each address of LIST in a tab, loading at once
        lector --snapshot OUT.ppm [--stdin] [URL]   draw the page's first screen to a picture, with no window
        tools/dev.sh [URL]                      develop: one window that each new build takes over";
 
@@ -137,10 +141,14 @@ fn main() -> std::io::Result<()> {
     let mut want_hold = false;
     let mut into: Option<String> = None;
     let mut want_into = false;
+    let mut tabs_list: Option<String> = None;
+    let mut want_tabs = false;
     let mut mcp = false;
     let mut allow_private = false;
     let mut address = Vec::new();
     let mut args = std::env::args();
+    // With no argument and a display, lector is the window, as its launcher starts it (data/lector.desktop).
+    let bare = args.len() <= 1;
     args.next();
     for arg in args {
         let a = arg.as_bytes();
@@ -177,6 +185,9 @@ fn main() -> std::io::Result<()> {
         } else if is(a, b"--into") {
             want_into = true;
             open_window = true;
+        } else if is(a, b"--tabs") {
+            want_tabs = true;
+            open_window = true;
         } else if want_limbo && limbo.is_none() {
             limbo = Some(arg);
         } else if want_tokens && tokens.is_none() {
@@ -197,6 +208,8 @@ fn main() -> std::io::Result<()> {
             hold = Some(arg);
         } else if want_into && into.is_none() {
             into = Some(arg);
+        } else if want_tabs && tabs_list.is_none() {
+            tabs_list = Some(arg);
         } else if is(a, b"-h") || is(a, b"--help") {
             println!("{}", USAGE);
             return Ok(());
@@ -258,8 +271,21 @@ fn main() -> std::io::Result<()> {
         }
         return Ok(());
     }
+    let tabs = match &tabs_list {
+        Some(path) => match window::read_list(path) {
+            Ok(list) => list,
+            Err(e) => {
+                eprintln!("lector: {}", e);
+                std::process::exit(1);
+            }
+        },
+        None => Vec::new(),
+    };
+    if bare && std::env::var("DISPLAY").is_ok() {
+        open_window = true;
+    }
     if open_window && !from_stdin {
-        if let Err(e) = window::run(address, None, into) {
+        if let Err(e) = window::run(address, None, into, tabs) {
             eprintln!("lector: {}", e);
             std::process::exit(1);
         }
@@ -303,7 +329,7 @@ fn main() -> std::io::Result<()> {
     let convert_ms = convert_start.elapsed().as_secs_f64() * 1000.0;
 
     if open_window {
-        if let Err(e) = window::run(base, Some(converted.page), into) {
+        if let Err(e) = window::run(base, Some(converted.page), into, tabs) {
             eprintln!("lector: {}", e);
             std::process::exit(1);
         }

@@ -80,3 +80,37 @@ pub fn readable(descriptor: u32, ms: u32) -> bool {
     let mut entry = [d[0], d[1], d[2], d[3], 1, 0, 0, 0];
     linux::poll(&mut entry, 1, ms) > 0
 }
+
+/// Waits until `a` or `b` has something to read, or `ms` milliseconds pass (poll(2)): whether each has.
+pub fn readable_either(a: u32, b: u32, ms: u32) -> (bool, bool) {
+    let x = a.to_le_bytes();
+    let y = b.to_le_bytes();
+    // Two struct pollfd, each asking for POLLIN; revents is the last two bytes of each.
+    let mut entries = [x[0], x[1], x[2], x[3], 1, 0, 0, 0, y[0], y[1], y[2], y[3], 1, 0, 0, 0];
+    if linux::poll(&mut entries, 2, ms) <= 0 {
+        return (false, false);
+    }
+    (entries[6] != 0, entries[14] != 0)
+}
+
+/// An eventfd(2) that does not block: a counter that one thread adds to and another waits for with poll.
+pub fn counter() -> Result<u32, isize> {
+    // EFD_CLOEXEC 0o2000000, EFD_NONBLOCK 0o4000.
+    let made = linux::eventfd2(0, 0o2000000 | 0o4000);
+    if made < 0 {
+        return Err(made);
+    }
+    Ok(made as u32)
+}
+
+/// Adds 1 to an eventfd, which wakes whoever polls it.
+pub fn bump(counter: u32) {
+    let one = 1u64.to_le_bytes();
+    let _ = linux::write(counter, &one);
+}
+
+/// Sets an eventfd back to 0 (a read gives its value and clears it).
+pub fn drain(counter: u32) {
+    let mut value = [0u8; 8];
+    let _ = read(counter, &mut value);
+}

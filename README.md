@@ -27,6 +27,7 @@ bazel-bin/lector --selftest                                     # the cryptograp
 bazel-bin/lector --window https://en.wikipedia.org/wiki/Romania # read it in a window that lector draws (X11)
 bazel-bin/lector --snapshot page.ppm https://example.com/       # the first screen as a picture, with no window
 tools/dev.sh https://example.com/                               # develop: each new build takes the same window over
+tools/install.sh                                                # put lector, its icon and its launcher in your menu
 bazel-bin/lector --mcp                                          # a tool for agents, over MCP (see below)
 ```
 
@@ -148,10 +149,21 @@ How we will measure quality, tokens, safety and speed against other tools for ag
 speaks the X11 protocol itself over the X server's Unix socket (`src/x11.rs`, no Xlib, XCB, GTK or Qt), reads the
 system's TrueType fonts itself (`src/font.rs`), lays out the Markdown (`src/text.rs`) and draws every letter. A bar
 at the top has back, forward, reload and the address: click it or press Ctrl + L to type another, Enter to open it,
-Ctrl + V to paste (keys are read through the server's keyboard map, `src/keys.rs`). Scroll with the wheel or the
-keys, click a link to follow it, Alt + Left and Alt + Right (or BackSpace and the mouse's side buttons) to go back
-and forward, F5 to reload, F12 for a bar of measurements (frame time, the frames per second the work would allow,
-memory). None of this existed in Rattle, so
+Ctrl + V to paste, Ctrl + C to copy (keys are read through the server's keyboard map, `src/keys.rs`). Scroll with
+the wheel or the keys, click a link to follow it, Alt + Left and Alt + Right (or BackSpace and the mouse's side
+buttons) to go back and forward, F5 to reload, Ctrl + Q to close. Tabs work with Chrome's keys (Ctrl + T, Ctrl + W, Ctrl + Tab, Ctrl + 1 to 9, Ctrl +
+Shift + T); a middle click or Ctrl + click opens a link in a tab behind, and pages load in the background
+(`src/loader.rs`, up to 32 at once). `lector --window --tabs LIST` opens every address of LIST in a tab. The right
+button opens a menu for the link, the page, the tab or the address bar, with "Copy page as Markdown".
+
+It is one program with two sides. For a person: `lector` with no argument opens the window, and `tools/install.sh`
+puts it in the desktop's menu with its icon (`src/icon.rs`, `data/lector.svg`), so it starts like any program; it
+keeps its tabs and the place in the page between runs (`~/.local/state/lector`). For an agent: `lector URL` and
+`lector --mcp`. The window shows both: a switch at its top right (or Ctrl + U) shows the page as a person reads it or
+the Markdown exactly as an agent gets it, with its size in tokens. F12 opens a debug panel, as Chrome's DevTools:
+frame times and memory, then Network (each page that came, how long, how much), Console (failures, error statuses,
+the build loop's news), Tabs and Agent. Development is the same program: `tools/dev.sh` only rebuilds it and starts
+each build in the same window, because Rattle's library cannot start a program itself. None of this existed in Rattle, so
 each piece follows a published source, read first: [docs/WINDOW.md](docs/WINDOW.md) says which source settled what
 (the OpenType specification, Apple's TrueType manual, ttf-parser, the font-rs rasterizer, FreeType's notes on
 blending, the X11 protocol).
@@ -169,16 +181,23 @@ Measured on 2026-12-19, on GNOME with Wayland (XWayland, 2× scale, window 1152x
 | Back | 7.2 ms, at the same place on the page (16.2 ms on Wikipedia, 2026-12-20, `lector_fast`) |
 | Forward | 12.3 ms on Wikipedia (2026-12-20, `lector_fast`) |
 | An address typed and opened: example.com | 156 ms, fetch and convert (2026-12-20) |
+| 100 tabs at once (bench/corpus/urls.txt) | all 100 came in 1.7 s, none failed; 111 MB at the peak (2026-12-20, `lector_fast`) |
+| 200 tabs at once (urls.txt and more.txt) | 199 came in 3 s (90% in 1.7 s), one site sent nothing; 150 MB at the peak; 15 of them a refusal (403 and the like) |
+| A tab brought to the front: laid out, drawn | 2.8 ms at the median, 22.8 ms at most (Wikipedia's Romania), 200 tabs |
 | Peak memory | 46 MB on Wikipedia, 31 MB on MDN |
 | Binary | 677 KB, static |
 
 The scroll and link timings come from `LECTOR_BENCH=N`, which scrolls the window by itself and, with
 `LECTOR_BENCH_CLICK=1`, follows the first link in view through the same hit test a click uses, goes back and forward;
-`LECTOR_BENCH_TYPE=TEXT` types TEXT into the address bar through the same calls as the keys and opens it. No input
-is faked.
+`LECTOR_BENCH_TYPE=TEXT` types TEXT into the address bar through the same calls as the keys and opens it;
+`LECTOR_BENCH_TABS=LIST` opens every address of LIST in a tab at once and brings each to the front;
+`LECTOR_BENCH_MENU=1` opens the menu on a link and takes "Open link in new tab"; `LECTOR_BENCH_PASTE=1` copies and
+pastes through the server with a selection of lector's own; `LECTOR_BENCH_AGENT=1` shows the agent's view and back;
+`LECTOR_BENCH_PANEL=1` opens the debug panel at each section. No input is faked, and a bench keeps no session unless
+`LECTOR_STATE` names a folder.
 The Markdown of the eight saved pages is byte-identical to before. What it cannot do yet: kerning (Noto keeps it in
-`GPOS`), Chinese, Japanese and Korean (no TrueType font for them on this system), images, selecting and copying text,
-copying the address, and letters typed with AltGr (XKB's third level).
+`GPOS`), Chinese, Japanese and Korean (no TrueType font for them on this system), images, selecting and copying text
+on the page, dragging tabs, and letters typed with AltGr (XKB's third level).
 
 Native Wayland is not possible yet: Rattle's standard library cannot pass a file descriptor over a socket and has
 no `mmap`. The three calls into Linux that open the socket leave proof goals (that the socket's type is allowed

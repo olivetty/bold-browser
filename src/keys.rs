@@ -20,6 +20,8 @@ pub const MOD1: u16 = 0x0008;
 pub const NO_SYMBOL: u32 = 0;
 pub const BACKSPACE: u32 = 0xff08;
 pub const TAB: u32 = 0xff09;
+/// What Shift + Tab gives in most layouts.
+pub const ISO_LEFT_TAB: u32 = 0xfe20;
 pub const RETURN: u32 = 0xff0d;
 pub const ESCAPE: u32 = 0xff1b;
 pub const HOME: u32 = 0xff50;
@@ -40,6 +42,7 @@ pub const KP_PAGE_UP: u32 = 0xff9a;
 pub const KP_PAGE_DOWN: u32 = 0xff9b;
 pub const KP_END: u32 = 0xff9c;
 pub const KP_DELETE: u32 = 0xff9f;
+pub const F4: u32 = 0xffc1;
 pub const F5: u32 = 0xffc2;
 pub const F6: u32 = 0xffc3;
 pub const F12: u32 = 0xffc9;

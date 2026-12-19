@@ -18,11 +18,13 @@ pub const BUTTON_PRESS: u32 = 1 << 2;
 pub const POINTER_MOTION: u32 = 1 << 6;
 pub const EXPOSURE: u32 = 1 << 15;
 pub const STRUCTURE_NOTIFY: u32 = 1 << 17;
+pub const PROPERTY_CHANGE: u32 = 1 << 22;
 
 pub const ATOM: u32 = 4;
 pub const STRING: u32 = 31;
 pub const WM_NAME: u32 = 39;
 pub const WM_CLASS: u32 = 67;
+pub const CARDINAL: u32 = 6;
 
 fn put16(b: &mut Vec<u8>, v: usize) {
     b.push((v & 0xff) as u8);
@@ -120,8 +122,8 @@ pub enum Event {
     /// A key's code, whether it went down (or up), the server's time in ms, and the modifiers and buttons held
     /// (the state: Shift 1, Lock 2, Control 4, Mod1 8 to Mod5 0x80).
     Key(u8, bool, u32, u16),
-    /// A mouse button pressed: which, where in the window, and the server's time.
-    Button(u8, i32, i32, u32),
+    /// A mouse button pressed: which, where in the window, the server's time, and the modifiers held.
+    Button(u8, i32, i32, u32, u16),
     Motion(i32, i32),
     /// The window manager asks the window to close, as its close button does.
     Close,
@@ -134,6 +136,13 @@ pub enum Event {
     Selection(u32, u32, u32),
     /// The keyboard's mapping changed (MappingNotify): read it again.
     Mapping,
+    /// Another client asks for a selection this one owns (SelectionRequest): time, requestor, selection, target,
+    /// property.
+    SelectionRequest(u32, u32, u32, u32, u32),
+    /// Another client took a selection this one owned (SelectionClear): the selection.
+    SelectionClear(u32),
+    /// A property changed (PropertyNotify): window, property, the server's time.
+    Property(u32, u32, u32),
     Other(u8),
 }
 
@@ -333,6 +342,15 @@ impl Connection {
     /// Waits up to `ms` milliseconds for a message from the server: whether one is here.
     pub fn wait(&mut self, ms: u32) -> bool {
         self.has_pending() || unix::readable(self.socket, ms)
+    }
+
+    /// Waits up to `ms` milliseconds for a message from the server or for `other` to have something to read:
+    /// whether each has.
+    pub fn wait_either(&mut self, other: u32, ms: u32) -> (bool, bool) {
+        if self.has_pending() {
+            return (true, unix::readable(other, 0));
+        }
+        unix::readable_either(self.socket, other, ms)
     }
 
     /// Whether another message is already here, so that drawing can wait until the queue is empty.
@@ -545,6 +563,60 @@ impl Connection {
         self.send(&b)
     }
 
+    /// Makes `owner` the owner of `selection` from `time` on (SetSelectionOwner, opcode 22).
+    pub fn set_selection_owner(&mut self, owner: u32, selection: u32, time: u32) -> Result<(), String> {
+        let mut b = Vec::with_capacity(16);
+        b.push(22);
+        b.push(0);
+        put16(&mut b, 4);
+        put32(&mut b, owner);
+        put32(&mut b, selection);
+        put32(&mut b, time);
+        self.send(&b)
+    }
+
+    /// Tells `requestor` that its selection is in `property`, or refused when `property` is 0: a SelectionNotify
+    /// sent with SendEvent (opcode 25) and an empty event mask, so that it reaches the client that made the
+    /// requestor's window (ICCCM 2.2).
+    pub fn selection_notify(&mut self, requestor: u32, time: u32, selection: u32, target: u32, property: u32) -> Result<(), String> {
+        let mut b = Vec::with_capacity(44);
+        b.push(25);
+        b.push(0);
+        put16(&mut b, 11);
+        put32(&mut b, requestor);
+        put32(&mut b, 0);
+        b.push(31);
+        b.push(0);
+        put16(&mut b, 0);
+        put32(&mut b, time);
+        put32(&mut b, requestor);
+        put32(&mut b, selection);
+        put32(&mut b, target);
+        put32(&mut b, property);
+        put32(&mut b, 0);
+        put32(&mut b, 0);
+        self.send(&b)
+    }
+
+    /// Appends nothing to a property of `window`: the server answers with a PropertyNotify that carries its time,
+    /// the way ICCCM 2.1 gives a client a timestamp when no event brought one. `window` must select
+    /// PropertyChange.
+    pub fn touch_property(&mut self, window: u32, property: u32) -> Result<(), String> {
+        let mut b = Vec::with_capacity(24);
+        b.push(18);
+        b.push(2);
+        put16(&mut b, 6);
+        put32(&mut b, window);
+        put32(&mut b, property);
+        put32(&mut b, STRING);
+        b.push(8);
+        b.push(0);
+        b.push(0);
+        b.push(0);
+        put32(&mut b, 0);
+        self.send(&b)
+    }
+
     /// A property's value, deleted from the window once read: what a selection's requestor does (ICCCM 2.4).
     pub fn take_property(&mut self, window: u32, property: u32, limit: usize) -> Result<Vec<u8>, String> {
         let mut b = Vec::with_capacity(24);
@@ -658,7 +730,7 @@ impl Connection {
             0 => Event::Error(m[1], m[10]),
             2 => Event::Key(m[1], true, get32(&m, 4), get16(&m, 28) as u16),
             3 => Event::Key(m[1], false, get32(&m, 4), get16(&m, 28) as u16),
-            4 => Event::Button(m[1], signed16(&m, 24), signed16(&m, 26), get32(&m, 4)),
+            4 => Event::Button(m[1], signed16(&m, 24), signed16(&m, 26), get32(&m, 4), get16(&m, 28) as u16),
             6 => Event::Motion(signed16(&m, 24), signed16(&m, 26)),
             12 => Event::Expose(get16(&m, 8) as usize, get16(&m, 10) as usize, get16(&m, 12) as usize, get16(&m, 14) as usize, get16(&m, 16)),
             13 => Event::Lost(get16(&m, 8) as usize, get16(&m, 10) as usize, get16(&m, 12) as usize, get16(&m, 14) as usize, get16(&m, 18)),
@@ -666,6 +738,9 @@ impl Connection {
             22 => Event::Resized(get16(&m, 20) as usize, get16(&m, 22) as usize),
             31 => Event::Selection(get32(&m, 12), get32(&m, 16), get32(&m, 20)),
             34 => Event::Mapping,
+            30 => Event::SelectionRequest(get32(&m, 4), get32(&m, 12), get32(&m, 16), get32(&m, 20), get32(&m, 24)),
+            29 => Event::SelectionClear(get32(&m, 12)),
+            28 => Event::Property(get32(&m, 4), get32(&m, 8), get32(&m, 12)),
             33 => {
                 if self.wm_delete != 0 && get32(&m, 8) == self.wm_protocols && get32(&m, 12) == self.wm_delete {
                     Event::Close
