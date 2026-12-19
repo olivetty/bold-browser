@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The proved build: every index, borrow and allocation is proved memory safe.
+rattle_binary(
+    name = "lector",
+    deps = ["@rattle//library/std"],
+)
+
+# The same source, unproved and at O3, only to compare speed (Rattle skill: references/large.md).
+rattle_binary(
+    name = "lector_fast",
+    root = "src/main.rs",
+    deps = ["@rattle//library/std"],
+    proved = False,
+    o3 = True,
+    whole_program = True,
+)

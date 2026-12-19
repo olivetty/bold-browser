@@ -1,0 +1,8 @@
+bazel-*
+user.bazelrc
+/out/
+# Agent skills are links into the local Rattle clone.
+/.claude/skills/
+# Saved pages belong to their sites: keep them local. Only pages we wrote ourselves go in git.
+/testdata/*
+!/testdata/trap.html
