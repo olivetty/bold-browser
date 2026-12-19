@@ -117,9 +117,11 @@ pub enum Event {
     Lost(usize, usize, usize, usize, u32),
     /// The window's new width and height.
     Resized(usize, usize),
-    /// A key's code, whether it went down (or up), and the server's time in ms.
-    Key(u8, bool, u32),
-    Button(u8, i32, i32),
+    /// A key's code, whether it went down (or up), the server's time in ms, and the modifiers and buttons held
+    /// (the state: Shift 1, Lock 2, Control 4, Mod1 8 to Mod5 0x80).
+    Key(u8, bool, u32, u16),
+    /// A mouse button pressed: which, where in the window, and the server's time.
+    Button(u8, i32, i32, u32),
     Motion(i32, i32),
     /// The window manager asks the window to close, as its close button does.
     Close,
@@ -127,6 +129,11 @@ pub enum Event {
     Destroyed(u32),
     /// An error from the server: its code and the request it was about.
     Error(u8, u8),
+    /// The answer to ConvertSelection (SelectionNotify): the selection, the target, and the property that holds
+    /// the value, 0 if the owner refused or there is none.
+    Selection(u32, u32, u32),
+    /// The keyboard's mapping changed (MappingNotify): read it again.
+    Mapping,
     Other(u8),
 }
 
@@ -141,6 +148,9 @@ pub struct Connection {
     max_request_bytes: usize,
     pub root: u32,
     pub depth: u8,
+    /// The lowest and highest key codes the server uses.
+    pub min_keycode: u8,
+    pub max_keycode: u8,
     wm_protocols: u32,
     wm_delete: u32,
     /// Prints every event but pointer motion to standard error, when LECTOR_DEBUG is set.
@@ -182,6 +192,8 @@ impl Connection {
             max_request_bytes: 16384,
             root: 0,
             depth: 0,
+            min_keycode: 8,
+            max_keycode: 255,
             wm_protocols: 0,
             wm_delete: 0,
             debug: std::env::var("LECTOR_DEBUG").is_ok(),
@@ -222,6 +234,8 @@ impl Connection {
         c.id_mask = get32(&body, 8);
         let vendor = get16(&body, 16) as usize;
         c.max_request_bytes = get16(&body, 18) as usize * 4;
+        c.min_keycode = body[26];
+        c.max_keycode = body[27];
         let formats = body[21] as usize;
         if body[22] != 0 {
             return Err(String::from("the X server wants pixels in big-endian order, which lector does not draw yet"));
@@ -486,6 +500,73 @@ impl Connection {
         Ok(r[32..32 + n].to_vec())
     }
 
+    /// The keyboard's mapping (GetKeyboardMapping, opcode 101): the keysyms of each key code from `min_keycode` to
+    /// `max_keycode`, `per` of them for each, in order.
+    pub fn keyboard_mapping(&mut self) -> Result<(usize, Vec<u32>), String> {
+        let count = if self.max_keycode >= self.min_keycode { self.max_keycode - self.min_keycode + 1 } else { 0 };
+        self.send(&[101, 0, 2, 0, self.min_keycode, count, 0, 0])?;
+        let r = self.reply()?;
+        let per = r[1] as usize;
+        let words = get32(&r, 4) as usize;
+        let mut syms = Vec::with_capacity(words);
+        let mut k = 0;
+        while k < words && 32 + 4 * k + 4 <= r.len() {
+            syms.push(get32(&r, 32 + 4 * k));
+            k += 1;
+        }
+        Ok((per, syms))
+    }
+
+    /// The keys of each modifier (GetModifierMapping, opcode 119): Shift, Lock, Control, Mod1 to Mod5, `per` key
+    /// codes for each, 0 where there is none.
+    pub fn modifier_mapping(&mut self) -> Result<(usize, Vec<u8>), String> {
+        self.send(&[119, 0, 1, 0])?;
+        let r = self.reply()?;
+        let per = r[1] as usize;
+        let n = 8 * per;
+        if 32 + n > r.len() {
+            return Ok((0, Vec::new()));
+        }
+        Ok((per, r[32..32 + n].to_vec()))
+    }
+
+    /// Asks the owner of `selection` for its value as `target`, into `property` of `window` (ConvertSelection,
+    /// opcode 24). The answer comes as a Selection event. `time` is that of the event that asked for it (ICCCM 2.4).
+    pub fn convert_selection(&mut self, window: u32, selection: u32, target: u32, property: u32, time: u32) -> Result<(), String> {
+        let mut b = Vec::with_capacity(24);
+        b.push(24);
+        b.push(0);
+        put16(&mut b, 6);
+        put32(&mut b, window);
+        put32(&mut b, selection);
+        put32(&mut b, target);
+        put32(&mut b, property);
+        put32(&mut b, time);
+        self.send(&b)
+    }
+
+    /// A property's value, deleted from the window once read: what a selection's requestor does (ICCCM 2.4).
+    pub fn take_property(&mut self, window: u32, property: u32, limit: usize) -> Result<Vec<u8>, String> {
+        let mut b = Vec::with_capacity(24);
+        b.push(20);
+        b.push(1);
+        put16(&mut b, 6);
+        put32(&mut b, window);
+        put32(&mut b, property);
+        put32(&mut b, 0);
+        put32(&mut b, 0);
+        put32(&mut b, ((limit + 3) / 4) as u32);
+        self.send(&b)?;
+        let r = self.reply()?;
+        let format = r[1] as usize;
+        let units = get32(&r, 16) as usize;
+        let n = if format == 8 { units } else { 0 };
+        if 32 + n > r.len() {
+            return Ok(Vec::new());
+        }
+        Ok(r[32..32 + n].to_vec())
+    }
+
     /// A window's width and height (GetGeometry, opcode 14).
     pub fn size(&mut self, window: u32) -> Result<(usize, usize), String> {
         let mut b = Vec::with_capacity(8);
@@ -575,14 +656,16 @@ impl Connection {
         }
         let event = match code {
             0 => Event::Error(m[1], m[10]),
-            2 => Event::Key(m[1], true, get32(&m, 4)),
-            3 => Event::Key(m[1], false, get32(&m, 4)),
-            4 => Event::Button(m[1], signed16(&m, 24), signed16(&m, 26)),
+            2 => Event::Key(m[1], true, get32(&m, 4), get16(&m, 28) as u16),
+            3 => Event::Key(m[1], false, get32(&m, 4), get16(&m, 28) as u16),
+            4 => Event::Button(m[1], signed16(&m, 24), signed16(&m, 26), get32(&m, 4)),
             6 => Event::Motion(signed16(&m, 24), signed16(&m, 26)),
             12 => Event::Expose(get16(&m, 8) as usize, get16(&m, 10) as usize, get16(&m, 12) as usize, get16(&m, 14) as usize, get16(&m, 16)),
             13 => Event::Lost(get16(&m, 8) as usize, get16(&m, 10) as usize, get16(&m, 12) as usize, get16(&m, 14) as usize, get16(&m, 18)),
             17 => Event::Destroyed(get32(&m, 8)),
             22 => Event::Resized(get16(&m, 20) as usize, get16(&m, 22) as usize),
+            31 => Event::Selection(get32(&m, 12), get32(&m, 16), get32(&m, 20)),
+            34 => Event::Mapping,
             33 => {
                 if self.wm_delete != 0 && get32(&m, 8) == self.wm_protocols && get32(&m, 12) == self.wm_delete {
                     Event::Close

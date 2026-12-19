@@ -3,10 +3,15 @@
 
 //! `lector --window [URL]`: pages as lector reads them, in a window that lector draws itself. The page is laid out
 //! once (text.rs) and drawn into a frame kept in memory; scrolling copies the window onto itself and draws only the
-//! strip that comes into view (docs/WINDOW.md says why). Click a link to follow it; BackSpace goes back.
+//! strip that comes into view (docs/WINDOW.md says why). Click a link to follow it.
 //!
-//! Keys: Up, Down, Page Up, Page Down, Space, Home, End; BackSpace or the mouse's back button; F12 shows or hides
-//! the bar of measurements; Escape or Q closes the window.
+//! A bar at the top holds back, forward and reload, and the address: click it (or Ctrl + L, Alt + D, F6) to type
+//! another and Enter to open it, as in Chrome. History is the standard's session history: opening a page drops the
+//! pages ahead (HTML, "clear the forward session history").
+//!
+//! Keys: Up, Down, Page Up, Page Down, Space, Home, End; BackSpace, Alt + Left or the mouse's back button; Alt +
+//! Right or the forward button; F5 or Ctrl + R reloads; F12 shows or hides the bar of measurements; Escape or Q
+//! closes the window. Keys are read through the server's keyboard map (keys.rs), so they follow the layout.
 //!
 //! For development (tools/dev.sh), `--hold DIR` makes a window and keeps it, and `--window --into DIR` draws into
 //! that window, so that each new build takes over the same window at the same page and place. The page and the
@@ -15,6 +20,10 @@
 use std::io::Read;
 use std::time::Instant;
 
+use crate::field;
+use crate::field::Field;
+use crate::keys;
+use crate::keys::Keymap;
 use crate::text;
 use crate::text::Page;
 use crate::x11;
@@ -25,6 +34,19 @@ const BAR_TEXT: [u8; 3] = [222, 221, 214];
 const BAR_GOOD: [u8; 3] = [126, 206, 126];
 const BAR_WAIT: [u8; 3] = [238, 194, 84];
 const BAR_FAILED: [u8; 3] = [128, 26, 26];
+const TOOL_BACK: [u8; 3] = [234, 232, 226];
+const TOOL_LINE: [u8; 3] = [208, 205, 196];
+const TOOL_TEXT: [u8; 3] = [40, 40, 44];
+const TOOL_OFF: [u8; 3] = [184, 182, 176];
+const FIELD_BACK: [u8; 3] = [255, 255, 255];
+const FIELD_EDGE: [u8; 3] = [196, 193, 184];
+const FIELD_FOCUS: [u8; 3] = [66, 118, 204];
+const SELECTED: [u8; 3] = [184, 207, 242];
+const NOTICE: [u8; 3] = [168, 52, 40];
+/// STRING, a predefined atom: Latin-1 text, asked for when the owner of a selection has no UTF8_STRING.
+const STRING: u32 = 31;
+/// PRIMARY, a predefined atom: the text selected last, pasted with the middle button.
+const PRIMARY: u32 = 1;
 
 fn ms(since: &Instant) -> f64 {
     since.elapsed().as_secs_f64() * 1000.0
@@ -142,7 +164,9 @@ nothing else.
 Start it with an address: `lector --window https://en.wikipedia.org/wiki/Romania`
 
 - Scroll with the wheel, the arrow keys, Page Up, Page Down, Space, Home and End.
-- Click a blue link to follow it; BackSpace goes back.
+- Click a blue link to follow it. Back and forward: the arrows at the top, Alt + Left and Alt + Right, BackSpace, or
+  the mouse's side buttons. F5 or Ctrl + R reloads.
+- Click the address, or press Ctrl + L, to type another; Enter opens it, Escape gives up. Ctrl + V pastes.
 - F12 shows or hides the bar of measurements.
 - Escape or Q closes the window.
 ";
@@ -168,6 +192,17 @@ struct Browser {
     address: Vec<u8>,
     scroll: i32,
     history: Vec<Visit>,
+    /// The pages ahead, after going back: the last is the next.
+    forward: Vec<Visit>,
+    keymap: Keymap,
+    /// The address being typed, while the address bar has the keyboard.
+    field: Option<Field>,
+    /// Why the typed address was not opened, shown in the address bar until the next key.
+    notice: Vec<u8>,
+    clipboard: u32,
+    paste_property: u32,
+    /// The selection asked for and the time of the event that asked, to ask again for STRING if need be.
+    paste_from: (u32, u32),
     /// Whether the bar of measurements shows, at the bottom.
     bar: bool,
     /// The development directory, when a build loop runs this window.
@@ -240,9 +275,158 @@ impl Browser {
         if h + 1 < self.height { h } else { 0 }
     }
 
-    /// The rows that show the page: the window above the bar.
+    /// The height of the bar at the top: back, forward, reload and the address.
+    fn top(&self) -> usize {
+        let h = (2.5 * 16.0 * self.scale) as usize;
+        if h + self.bar_height() + 1 < self.height { h } else { 0 }
+    }
+
+    /// The rows that show the page: the window between the two bars.
     fn view(&self) -> usize {
-        self.height - self.bar_height()
+        let used = self.top() + self.bar_height();
+        if used < self.height { self.height - used } else { 0 }
+    }
+
+    /// Where the address box is: x from, x to, y from, y to.
+    fn field_box(&self) -> (usize, usize, usize, usize) {
+        let u = 16.0 * self.scale;
+        let top = self.top();
+        let x0 = (0.5 * u + 6.0 * u + 0.4 * u) as usize;
+        let x1 = if self.width > x0 + (0.5 * u) as usize + 1 { self.width - (0.5 * u) as usize } else { x0 + 1 };
+        let y0 = (0.4 * u) as usize;
+        let y1 = if top > y0 + (0.4 * u) as usize + 1 { top - (0.4 * u) as usize } else { y0 + 1 };
+        (x0, x1, y0, y1)
+    }
+
+    /// What is under `x` in the top bar: 1 back, 2 forward, 3 reload, 4 the address, 0 nothing.
+    fn tool_at(&self, x: i32) -> u8 {
+        let u = 16.0 * self.scale;
+        let x = x as f32;
+        let k = (x - 0.5 * u) / (2.0 * u);
+        if x >= 0.5 * u && k < 3.0 {
+            return 1 + k as u8;
+        }
+        let (x0, x1, _, _) = self.field_box();
+        if x >= x0 as f32 && x < x1 as f32 { 4 } else { 0 }
+    }
+
+    /// How wide `text` is in the bar's monospaced font at `size`, and where each character starts.
+    fn measure(&mut self, text: &[u8], size: f32) -> Vec<(usize, f32)> {
+        let mut out = Vec::new();
+        let mut x = 0.0;
+        let mut i = 0;
+        let mut none: [u8; 0] = [];
+        while i < text.len() {
+            out.push((i, x));
+            let (_, len) = crate::html::utf8(text, i, text.len());
+            let step = if len == 0 { 1 } else { len };
+            x = x + self.page.label(&mut none, 0, 0, 0, 0.0, 0, &text[i..i + step], size, TOOL_TEXT);
+            i += step;
+        }
+        out.push((text.len(), x));
+        out
+    }
+
+    /// Draws the top bar into the frame, and sends it.
+    fn draw_top(&mut self) -> Result<(), String> {
+        let top = self.top();
+        if top == 0 || self.frame.len() != self.width * self.height * 4 {
+            return Ok(());
+        }
+        let width = self.width;
+        let u = 16.0 * self.scale;
+        text::fill(&mut self.frame, width, 0, top, TOOL_BACK);
+        text::fill(&mut self.frame, width, top - 1, top, TOOL_LINE);
+        let glyph = 1.2 * u;
+        let base = ((top as f32 + 0.7 * glyph) / 2.0) as i32;
+        let buttons: [(&str, bool); 3] = [
+            ("\u{2190}", !self.history.is_empty()),
+            ("\u{2192}", !self.forward.is_empty()),
+            ("\u{21bb}", !self.address.is_empty()),
+        ];
+        let mut k = 0;
+        while k < 3 {
+            let w = self.measure(buttons[k].0.as_bytes(), glyph);
+            let wide = if w.is_empty() { 0.0 } else { w[w.len() - 1].1 };
+            let x = 0.5 * u + 2.0 * u * k as f32 + (2.0 * u - wide) / 2.0;
+            let color = if buttons[k].1 { TOOL_TEXT } else { TOOL_OFF };
+            self.page.label(&mut self.frame, width, 0, top, x, base, buttons[k].0.as_bytes(), glyph, color);
+            k += 1;
+        }
+
+        let (x0, x1, y0, y1) = self.field_box();
+        let editing = self.field.is_some();
+        let edge = if editing { 2 } else { 1 };
+        rect(&mut self.frame, width, x0, x1, y0, y1, if editing { FIELD_FOCUS } else { FIELD_EDGE });
+        rect(&mut self.frame, width, x0 + edge, x1 - edge, y0 + edge, y1 - edge, FIELD_BACK);
+        let size = 0.85 * u;
+        let left = x0 as f32 + 0.5 * u;
+        let room = (x1 - x0) as f32 - u;
+        let baseline = ((y0 + y1) as f32 / 2.0 + 0.35 * size) as i32;
+        let shown: Vec<u8> = match &self.field {
+            Some(f) => f.text.clone(),
+            None => self.address.clone(),
+        };
+        let at = self.measure(&shown, size);
+        let (sel_a, sel_b, caret) = match &self.field {
+            Some(f) => {
+                let (a, b) = f.selection();
+                (a, b, f.caret)
+            }
+            None => (0, 0, 0),
+        };
+        let x_of = |i: usize| -> f32 {
+            let mut k = 0;
+            while k < at.len() && at[k].0 < i {
+                k += 1;
+            }
+            if k < at.len() { at[k].1 } else { 0.0 }
+        };
+        // While typing, the text slides left to keep the caret in view.
+        let shift = if editing && x_of(caret) > room { x_of(caret) - room } else { 0.0 };
+        if sel_a < sel_b {
+            let a = left + x_of(sel_a) - shift;
+            let b = left + x_of(sel_b) - shift;
+            let a = if a < left { left } else { a };
+            let b = if b > left + room { left + room } else { b };
+            if b > a {
+                rect(&mut self.frame, width, a as usize, b as usize, y0 + edge + 2, y1 - edge - 2, SELECTED);
+            }
+        }
+        let ellipsis = "\u{2026}".as_bytes();
+        let mut k = 0;
+        while k + 1 < at.len() {
+            let (i, x) = at[k];
+            let (j, end) = at[k + 1];
+            let xa = x - shift;
+            if xa >= 0.0 {
+                if end - shift > room {
+                    if !editing {
+                        self.page.label(&mut self.frame, width, y0, y1, left + xa, baseline, ellipsis, size, TOOL_OFF);
+                    }
+                    break;
+                }
+                self.page.label(&mut self.frame, width, y0, y1, left + xa, baseline, &shown[i..j], size, TOOL_TEXT);
+            }
+            k += 1;
+        }
+        if editing {
+            let cx = (left + x_of(caret) - shift) as usize;
+            let thick = if self.scale >= 1.5 { 2 } else { 1 };
+            let top_y = (baseline as f32 - 0.9 * size) as usize;
+            let bottom_y = (baseline as f32 + 0.25 * size) as usize;
+            rect(&mut self.frame, width, cx, cx + thick, top_y, bottom_y, TOOL_TEXT);
+        }
+        if !self.notice.is_empty() {
+            let end = if at.is_empty() { 0.0 } else { at[at.len() - 1].1 };
+            let x = left + end - shift + u;
+            if x < left + room {
+                let notice = self.notice.clone();
+                self.page.label(&mut self.frame, width, y0, y1, x, baseline, &notice, size, NOTICE);
+            }
+        }
+        self.put_rows(0, top)?;
+        Ok(())
     }
 
     fn put_rows(&mut self, y0: usize, y1: usize) -> Result<usize, String> {
@@ -346,9 +530,10 @@ impl Browser {
         if self.frame.len() != need {
             self.frame = vec![0u8; need];
         }
-        let (width, view, scroll) = (self.width, self.view(), self.scroll);
-        self.page.paint(&mut self.frame, width, scroll, 0, view);
-        self.put_rows(0, view)?;
+        let (width, view, scroll, top) = (self.width, self.view(), self.scroll, self.top());
+        self.draw_top()?;
+        self.page.paint(&mut self.frame, width, scroll - top as i32, top, top + view);
+        self.put_rows(top, top + view)?;
         self.last_full_ms = ms(&t);
         self.full_frames += 1;
         self.full_ms += self.last_full_ms;
@@ -368,25 +553,26 @@ impl Browser {
         let t = Instant::now();
         self.scroll = to;
         let h = self.view();
+        let top = self.top();
         let shift = if d > 0 { d as usize } else { (-d) as usize };
         if shift >= h {
             let (width, scroll) = (self.width, self.scroll);
-            self.page.paint(&mut self.frame, width, scroll, 0, h);
-            self.scroll_bytes += self.put_rows(0, h)?;
+            self.page.paint(&mut self.frame, width, scroll - top as i32, top, top + h);
+            self.scroll_bytes += self.put_rows(top, top + h)?;
         } else {
             let row = self.row_bytes();
             let (window, gc, width) = (self.window, self.gc, self.width);
             let (y0, y1) = if d > 0 {
-                self.frame.copy_within(shift * row..h * row, 0);
-                self.c.copy_area(window, gc, (0, shift), (0, 0), width, h - shift)?;
-                (h - shift, h)
+                self.frame.copy_within((top + shift) * row..(top + h) * row, top * row);
+                self.c.copy_area(window, gc, (0, top + shift), (0, top), width, h - shift)?;
+                (top + h - shift, top + h)
             } else {
-                self.frame.copy_within(0..(h - shift) * row, shift * row);
-                self.c.copy_area(window, gc, (0, 0), (0, shift), width, h - shift)?;
-                (0, shift)
+                self.frame.copy_within(top * row..(top + h - shift) * row, (top + shift) * row);
+                self.c.copy_area(window, gc, (0, top), (0, top + shift), width, h - shift)?;
+                (top, top + shift)
             };
             let scroll = self.scroll;
-            self.page.paint(&mut self.frame, width, scroll, y0, y1);
+            self.page.paint(&mut self.frame, width, scroll - top as i32, y0, y1);
             self.scroll_bytes += self.put_rows(y0, y1)?;
         }
         self.last_step_ms = ms(&t);
@@ -450,32 +636,55 @@ impl Browser {
         Ok(())
     }
 
-    /// Opens an address, keeping the page left in the history.
+    /// Fetches and converts `address`, with "Loading" in the title meanwhile: the Markdown and the address it ended
+    /// at, or a page that says why it could not.
+    fn fetch(&mut self, address: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+        self.title("Loading\u{2026}".as_bytes())?;
+        self.c.sync()?;
+        let t = Instant::now();
+        let got = match crate::load(address) {
+            Ok(r) => r,
+            Err(e) => (format!("# Cannot open this page\n\n{}\n", e).into_bytes(), address.to_vec()),
+        };
+        self.fetch_ms = ms(&t);
+        Ok(got)
+    }
+
+    /// The page as it is now, to keep in the history.
+    fn here(&self) -> Visit {
+        Visit { address: self.address.clone(), source: self.page.source().to_vec(), scroll: self.scroll }
+    }
+
+    /// Shows a page: lays it out, draws it at `scroll` (or as near as the page allows) and keeps it for the next
+    /// build.
+    fn show(&mut self, address: Vec<u8>, source: Vec<u8>, scroll: i32) -> Result<(), String> {
+        self.address = address;
+        self.field = None;
+        self.notice.clear();
+        let width = self.width;
+        let lay = Instant::now();
+        self.page.set_source(source, width);
+        self.layout_ms = ms(&lay);
+        let max = self.max_scroll();
+        self.scroll = if scroll > max { max } else if scroll < 0 { 0 } else { scroll };
+        self.show_title()?;
+        self.full()?;
+        self.keep_page();
+        Ok(())
+    }
+
+    /// Opens an address: the page left goes into the history, and the pages ahead are dropped.
     fn open(&mut self, address: Vec<u8>) -> Result<(), String> {
         if !(address.starts_with(b"http://") || address.starts_with(b"https://")) {
             let mut t = b"cannot open ".to_vec();
             t.extend_from_slice(&address);
             return self.title(&t);
         }
-        self.title("Loading\u{2026}".as_bytes())?;
-        self.c.sync()?;
-        let t = Instant::now();
-        let (source, at) = match crate::load(&address) {
-            Ok(r) => r,
-            Err(e) => (format!("# Cannot open this page\n\n{}\n", e).into_bytes(), address.clone()),
-        };
-        self.fetch_ms = ms(&t);
-        let old = std::mem::replace(&mut self.address, at);
-        let old_source = self.page.source().to_vec();
-        self.history.push(Visit { address: old, source: old_source, scroll: self.scroll });
-        let lay = Instant::now();
-        let width = self.width;
-        self.page.set_source(source, width);
-        self.layout_ms = ms(&lay);
-        self.scroll = 0;
-        self.show_title()?;
-        self.full()?;
-        self.keep_page();
+        let (source, at) = self.fetch(&address)?;
+        let left = self.here();
+        self.history.push(left);
+        self.forward.clear();
+        self.show(at, source, 0)?;
         eprintln!(
             "lector: opened {} in {:.0} ms (fetch and convert), laid out in {:.1} ms, drawn and sent in {:.1} ms",
             String::from_utf8_lossy(&self.address),
@@ -486,22 +695,193 @@ impl Browser {
         Ok(())
     }
 
+    /// Fetches the page again and keeps the place on it; the history stays as it is.
+    fn reload(&mut self) -> Result<(), String> {
+        if self.address.is_empty() {
+            return Ok(());
+        }
+        let address = self.address.clone();
+        let (source, at) = self.fetch(&address)?;
+        let scroll = self.scroll;
+        self.show(at, source, scroll)
+    }
+
     fn back(&mut self) -> Result<(), String> {
         let visit = match self.history.pop() {
             Some(v) => v,
             None => return Ok(()),
         };
-        self.address = visit.address;
-        let width = self.width;
-        let lay = Instant::now();
-        self.page.set_source(visit.source, width);
-        self.layout_ms = ms(&lay);
-        let max = self.max_scroll();
-        self.scroll = if visit.scroll > max { max } else { visit.scroll };
-        self.show_title()?;
-        self.full()?;
-        self.keep_page();
-        Ok(())
+        let left = self.here();
+        self.forward.push(left);
+        self.show(visit.address, visit.source, visit.scroll)
+    }
+
+    fn go_forward(&mut self) -> Result<(), String> {
+        let visit = match self.forward.pop() {
+            Some(v) => v,
+            None => return Ok(()),
+        };
+        let left = self.here();
+        self.history.push(left);
+        self.show(visit.address, visit.source, visit.scroll)
+    }
+
+    /// Gives the address bar the keyboard, with the address selected.
+    fn edit(&mut self) -> Result<(), String> {
+        if self.field.is_none() {
+            self.field = Some(Field::new(&self.address));
+        } else if let Some(f) = &mut self.field {
+            f.select_all();
+        }
+        self.notice.clear();
+        self.draw_top()
+    }
+
+    /// Types `s` into the address bar, as the keys that make it would.
+    fn type_text(&mut self, s: &[u8]) -> Result<(), String> {
+        if let Some(f) = &mut self.field {
+            f.insert(s);
+        }
+        self.notice.clear();
+        self.draw_top()
+    }
+
+    /// Enter in the address bar: the address to open, or why not (shown in the bar).
+    fn submit(&mut self) -> Result<Option<Vec<u8>>, String> {
+        let typed = match &self.field {
+            Some(f) => f.text.clone(),
+            None => return Ok(None),
+        };
+        match field::address_of(&typed) {
+            Ok(a) => {
+                self.field = None;
+                Ok(Some(a))
+            }
+            Err(e) => {
+                self.notice = e.into_bytes();
+                self.draw_top()?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Asks for the text of `selection` (the clipboard, or PRIMARY for the middle button), to be pasted into the
+    /// address bar when it comes.
+    fn paste(&mut self, selection: u32, time: u32) -> Result<(), String> {
+        self.paste_from = (selection, time);
+        let (window, utf8, property) = (self.window, self.utf8, self.paste_property);
+        self.c.convert_selection(window, selection, utf8, property, time)
+    }
+
+    /// A key that went down while the address bar has the keyboard: the address to open, if Enter opened one.
+    fn edit_key(&mut self, sym: u32, state: u16, time: u32) -> Result<Option<Vec<u8>>, String> {
+        let shift = state & keys::SHIFT != 0;
+        let ctrl = state & keys::CONTROL != 0;
+        let alt = state & keys::MOD1 != 0;
+        if sym == keys::RETURN || sym == keys::KP_ENTER {
+            return self.submit();
+        }
+        if sym == keys::ESCAPE {
+            self.field = None;
+            self.notice.clear();
+            self.draw_top()?;
+            return Ok(None);
+        }
+        let letter = if sym < 0x80 { (sym as u8).to_ascii_lowercase() } else { 0 };
+        if ctrl && letter == b'v' {
+            self.paste(self.clipboard, time)?;
+            return Ok(None);
+        }
+        if ctrl && (letter == b'a' || letter == b'l') {
+            self.edit()?;
+            return Ok(None);
+        }
+        let f = match &mut self.field {
+            Some(f) => f,
+            None => return Ok(None),
+        };
+        if sym == keys::BACKSPACE {
+            f.backspace(ctrl);
+        } else if sym == keys::DELETE || sym == keys::KP_DELETE {
+            f.delete(ctrl);
+        } else if sym == keys::LEFT || sym == keys::KP_LEFT {
+            f.left(shift, ctrl);
+        } else if sym == keys::RIGHT || sym == keys::KP_RIGHT {
+            f.right(shift, ctrl);
+        } else if sym == keys::HOME || sym == keys::KP_HOME {
+            f.home(shift);
+        } else if sym == keys::END || sym == keys::KP_END {
+            f.end(shift);
+        } else if !ctrl && !alt {
+            if let Some(cp) = keys::char_of(sym) {
+                let mut s = Vec::new();
+                crate::html::push_utf8(&mut s, cp);
+                return self.type_text(&s).map(|_| None);
+            }
+            return Ok(None);
+        } else {
+            return Ok(None);
+        }
+        self.notice.clear();
+        self.draw_top()?;
+        Ok(None)
+    }
+
+    /// The text of a selection that came, put into the address bar.
+    fn pasted(&mut self, target: u32, property: u32) -> Result<(), String> {
+        if property == 0 {
+            // No UTF8_STRING from this owner: ask for Latin-1 once.
+            if target == self.utf8 {
+                let (selection, time) = self.paste_from;
+                let (window, p) = (self.window, self.paste_property);
+                self.c.convert_selection(window, selection, STRING, p, time)?;
+            }
+            return Ok(());
+        }
+        let window = self.window;
+        let data = self.c.take_property(window, property, 16384)?;
+        let text = if target == STRING {
+            let mut t = Vec::with_capacity(data.len());
+            let mut k = 0;
+            while k < data.len() {
+                crate::html::push_utf8(&mut t, data[k] as u32);
+                k += 1;
+            }
+            t
+        } else {
+            data
+        };
+        if self.field.is_none() {
+            self.field = Some(Field::new(b""));
+        }
+        self.type_text(&text)
+    }
+}
+
+/// The server's keyboard map, read once at the start and again when it changes.
+fn read_keymap(c: &mut Connection) -> Result<Keymap, String> {
+    let (per, syms) = c.keyboard_mapping()?;
+    let (mods_per, mods) = c.modifier_mapping()?;
+    Ok(Keymap::new(c.min_keycode, per, syms, mods_per, &mods))
+}
+
+/// Fills the rectangle from (`x0`, `y0`) to (`x1`, `y1`) of the frame with one color, within its bounds.
+fn rect(frame: &mut [u8], width: usize, x0: usize, x1: usize, y0: usize, y1: usize, color: [u8; 3]) {
+    let height = if width > 0 { frame.len() / (width * 4) } else { 0 };
+    let x1 = if x1 > width { width } else { x1 };
+    let y1 = if y1 > height { height } else { y1 };
+    let mut y = y0;
+    while y < y1 {
+        let mut x = x0;
+        while x < x1 {
+            let o = (y * width + x) * 4;
+            frame[o] = color[2];
+            frame[o + 1] = color[1];
+            frame[o + 2] = color[0];
+            frame[o + 3] = 0;
+            x += 1;
+        }
+        y += 1;
     }
 }
 
@@ -611,6 +991,9 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>) -
     let layout_ms = ms(&lay);
     let utf8 = c.intern_atom(b"UTF8_STRING")?;
     let net_name = c.intern_atom(b"_NET_WM_NAME")?;
+    let clipboard = c.intern_atom(b"CLIPBOARD")?;
+    let paste_property = c.intern_atom(b"LECTOR_PASTE")?;
+    let keymap = read_keymap(&mut c)?;
     let gc = c.create_gc(window, true)?;
     if adopted.is_none() {
         c.map_window(window)?;
@@ -631,6 +1014,13 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>) -
         address: at,
         scroll,
         history: Vec::new(),
+        forward: Vec::new(),
+        keymap,
+        field: None,
+        notice: Vec::new(),
+        clipboard,
+        paste_property,
+        paste_from: (0, 0),
         bar,
         dev: into,
         status: Vec::new(),
@@ -675,6 +1065,8 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>) -
         }
         let mut go: Option<Vec<u8>> = None;
         let mut back = false;
+        let mut ahead = false;
+        let mut again = false;
         if !first || b.c.has_pending() {
             match b.c.next_event()? {
                 Event::Expose(_, y, _, h, _) => {
@@ -700,26 +1092,45 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>) -
                         redraw = true;
                     }
                 }
-                Event::Key(code, down, time) => {
+                Event::Key(code, down, time, state) => {
                     let page = b.view() as i32 - 2 * b.page.step() / 3;
+                    let sym = b.keymap.keysym(code, state);
+                    let ctrl = state & keys::CONTROL != 0;
+                    let alt = state & keys::MOD1 != 0;
+                    let shift = state & keys::SHIFT != 0;
+                    let letter = if sym < 0x80 { (sym as u8).to_ascii_lowercase() } else { 0 };
                     if down {
                         let repeat = last_release.0 == code && last_release.1 == time;
-                        armed = if !repeat && (code == 9 || code == 24) { code } else { 0 };
-                        match code {
-                            111 => target -= b.page.step(),
-                            116 => target += b.page.step(),
-                            112 => target -= page,
-                            117 | 65 => target += page,
-                            110 => target = 0,
-                            115 => target = b.max_scroll(),
-                            22 => back = !repeat,
-                            96 => {
-                                if !repeat {
-                                    b.bar = !b.bar;
-                                    redraw = true;
-                                }
+                        armed = 0;
+                        if b.field.is_some() {
+                            go = b.edit_key(sym, state, time)?;
+                        } else if sym == keys::UP || sym == keys::KP_UP {
+                            target -= b.page.step();
+                        } else if sym == keys::DOWN || sym == keys::KP_DOWN {
+                            target += b.page.step();
+                        } else if sym == keys::PAGE_UP || sym == keys::KP_PAGE_UP || (sym == 0x20 && shift) {
+                            target -= page;
+                        } else if sym == keys::PAGE_DOWN || sym == keys::KP_PAGE_DOWN || sym == 0x20 {
+                            target += page;
+                        } else if (sym == keys::HOME || sym == keys::KP_HOME) && !alt {
+                            target = 0;
+                        } else if sym == keys::END || sym == keys::KP_END {
+                            target = b.max_scroll();
+                        } else if (sym == keys::LEFT && alt) || (sym == keys::BACKSPACE && !repeat) {
+                            back = true;
+                        } else if sym == keys::RIGHT && alt {
+                            ahead = true;
+                        } else if sym == keys::F5 || (ctrl && letter == b'r') {
+                            again = !repeat;
+                        } else if sym == keys::F6 || (ctrl && letter == b'l') || (alt && letter == b'd') {
+                            b.edit()?;
+                        } else if sym == keys::F12 {
+                            if !repeat {
+                                b.bar = !b.bar;
+                                redraw = true;
                             }
-                            _ => {}
+                        } else if (sym == keys::ESCAPE || letter == b'q') && !ctrl && !alt && !repeat {
+                            armed = code;
                         }
                     } else {
                         last_release = (code, time);
@@ -729,18 +1140,45 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>) -
                         }
                     }
                 }
-                Event::Button(button, x, y) => match button {
-                    4 => target -= b.page.step(),
-                    5 => target += b.page.step(),
-                    8 => back = true,
-                    1 => {
-                        let n = if (y as usize) < b.view() { b.page.link_at(x, y + b.scroll) } else { 0 };
-                        if n > 0 && n <= b.page.urls.len() && !b.page.urls[n - 1].is_empty() {
-                            go = Some(b.page.urls[n - 1].clone());
+                Event::Button(button, x, y, time) => {
+                    let top = b.top() as i32;
+                    if y < top && (button == 1 || button == 2) {
+                        match b.tool_at(x) {
+                            1 => back = button == 1,
+                            2 => ahead = button == 1,
+                            3 => again = button == 1,
+                            4 => {
+                                b.edit()?;
+                                if button == 2 {
+                                    b.paste(PRIMARY, time)?;
+                                }
+                            }
+                            _ => {}
+                        }
+                    } else {
+                        match button {
+                            4 => target -= b.page.step(),
+                            5 => target += b.page.step(),
+                            8 => back = true,
+                            9 => ahead = true,
+                            1 => {
+                                if b.field.is_some() {
+                                    b.field = None;
+                                    b.notice.clear();
+                                    b.draw_top()?;
+                                }
+                                let inside = y >= top && ((y - top) as usize) < b.view();
+                                let n = if inside { b.page.link_at(x, y - top + b.scroll) } else { 0 };
+                                if n > 0 && n <= b.page.urls.len() && !b.page.urls[n - 1].is_empty() {
+                                    go = Some(b.page.urls[n - 1].clone());
+                                }
+                            }
+                            _ => {}
                         }
                     }
-                    _ => {}
-                },
+                }
+                Event::Selection(_, target_atom, property) => b.pasted(target_atom, property)?,
+                Event::Mapping => b.keymap = read_keymap(&mut b.c)?,
                 Event::Close => break,
                 Event::Destroyed(w) => {
                     if w == b.window {
@@ -757,8 +1195,14 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>) -
             damage = None;
             continue;
         }
-        if back {
-            b.back()?;
+        if back || ahead || again {
+            if back {
+                b.back()?;
+            } else if ahead {
+                b.go_forward()?;
+            } else {
+                b.reload()?;
+            }
             target = b.scroll;
             damage = None;
             continue;
@@ -845,8 +1289,11 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>) -
 
 /// LECTOR_BENCH=N: the window scrolls by itself, one wheel notch at a time, waiting for the server after each, then
 /// holds the last frame for 3 seconds (to look at it). With LECTOR_BENCH_CLICK, it then follows the first link in
-/// view through the same hit test as a click, and goes back. No input is faked.
+/// view through the same hit test as a click, goes back and forward again. With LECTOR_BENCH_TYPE=TEXT, it then
+/// gives the address bar the keyboard, types TEXT through the same calls as the keys, holds 3 seconds, and opens it
+/// as Enter does. No input is faked: the window's id is printed, for `import -window ID` to take its picture.
 fn bench_run(b: &mut Browser, bench: usize) -> Result<(), String> {
+    eprintln!("lector: window 0x{:x}", b.window);
     // The window manager may still resize the new window: take its answer first.
     std::thread::sleep(std::time::Duration::from_millis(500));
     b.c.sync()?;
@@ -893,10 +1340,47 @@ fn bench_run(b: &mut Browser, bench: usize) -> Result<(), String> {
                 let t = Instant::now();
                 b.back()?;
                 b.c.sync()?;
-                eprintln!("lector: back in {:.1} ms, at {} again", ms(&t), b.scroll);
+                eprintln!("lector: back in {:.1} ms, at {} again; {} page ahead", ms(&t), b.scroll, b.forward.len());
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                let t = Instant::now();
+                b.go_forward()?;
+                b.c.sync()?;
+                eprintln!(
+                    "lector: forward in {:.1} ms, at {}; {} pages behind, {} ahead",
+                    ms(&t),
+                    String::from_utf8_lossy(&b.address),
+                    b.history.len(),
+                    b.forward.len()
+                );
                 std::thread::sleep(std::time::Duration::from_secs(2));
             }
         }
+    }
+    if let Ok(typed) = std::env::var("LECTOR_BENCH_TYPE") {
+        b.edit()?;
+        let mut i = 0;
+        let bytes = typed.as_bytes();
+        while i < bytes.len() {
+            let (_, len) = crate::html::utf8(bytes, i, bytes.len());
+            let step = if len == 0 { 1 } else { len };
+            b.type_text(&bytes[i..i + step])?;
+            i += step;
+        }
+        b.c.sync()?;
+        eprintln!("lector: typed {:?} into the address bar", typed);
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        match b.submit()? {
+            Some(address) => {
+                b.open(address)?;
+                b.c.sync()?;
+                eprintln!("lector: opened {} from the address bar", String::from_utf8_lossy(&b.address));
+            }
+            None => {
+                b.c.sync()?;
+                eprintln!("lector: the address bar says {:?}", String::from_utf8_lossy(&b.notice));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
     }
     Ok(())
 }

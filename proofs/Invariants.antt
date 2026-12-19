@@ -1,9 +1,24 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.lector.crate.given use huf4-fast4-given
+from Rattle.lector.crate.given use
+    huf4-fast4-given, tokenizer-ahead-given, tokenizer-charref-given, tokenizer-compare-given, tokenizer-digits-given,
+    tokenizer-find-given, tokenizer-newlines-given, tokenizer-next-given, tokenizer-repeated-given,
+    tokenizer-same-given, tokenizer-seek-given, tokenizer-skip-given, tokenizer-take-given, tokenizer-take_lower-given,
+    tokenizer-word_end-given, tree-active_index-given, tree-adoption-given, tree-attribute-given, tree-body_start-given,
+    tree-build-given, tree-bytes_are-given, tree-characters-given, tree-clear_back-given, tree-clear_to_marker-given,
+    tree-close_cell-given, tree-compare_word-given, tree-copy_attributes-given, tree-copy_children-given,
+    tree-copy_node-given, tree-find_word-given, tree-flag_in_scope-given, tree-foreign-given,
+    tree-formatting_index-given, tree-has_attribute-given, tree-has_child-given, tree-implied-given,
+    tree-implied_thoroughly-given, tree-in_scope-given, tree-in_table_text-given, tree-in_template-given,
+    tree-is_word-given, tree-merge_attributes-given, tree-new_node-given, tree-next_in-given, tree-node_in_scope-given,
+    tree-other_end_tag-given, tree-place-given, tree-pop_until-given, tree-pop_until_flag-given, tree-process-given,
+    tree-push_formatting-given, tree-range_is-given, tree-reconstruct-given, tree-reset_mode-given, tree-restage-given,
+    tree-same_attributes-given, tree-same_bytes-given, tree-select_of-given, tree-selected_contents-given,
+    tree-selected_option-given, tree-stack_index-given, tree-stage-given, tree-starts_any-given,
+    tree-template_on_stack-given, tree-token_attribute-given
 from Prim.Native.Nat use suc, zero
-from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ⊤, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 -- The fast loop of huf4.rt: every stream's word stays 8 bytes inside the input and at or after 8 bytes from its start
 -- (through `lo`), and no stream has written past its output.
@@ -17,4 +32,433 @@ huf4-fast4 = record {
     × (now.s.o2 ≤ length now.d2.old) × (now.s.o3 ≤ length now.d3.old);
   -- Each step writes five literals of the first stream, so the loop ends.
   steps-measure = λ now. length now.d0 - now.s.o0;
+}
+
+-- tokenizer.rt. The main loop: each step consumes input or lowers the state (the states are numbered so).
+abbrev pub tokenizer-next {𝓁} : tokenizer-next-given {𝓁, _}
+tokenizer-next = record {
+  run = λ now. (now.p ≤ now.n) × (now.s < 128);
+  run-measure = λ now. 128 * (now.n - now.p) + now.s;
+}
+
+abbrev pub tokenizer-newlines {𝓁} : tokenizer-newlines-given {𝓁, _}
+tokenizer-newlines = record {
+  crlf = λ now. now.i ≤ now.n;
+  crlf-measure = λ now. now.n - now.i;
+}
+
+-- Runs of bytes: the place stays between the start and the end.
+abbrev pub tokenizer-take {𝓁} : tokenizer-take-given {𝓁, _}
+tokenizer-take = record {
+  take = λ now. (now.p ≤ now.q) × (now.q ≤ now.n);
+  take-measure = λ now. now.n - now.q;
+}
+
+abbrev pub tokenizer-take_lower {𝓁} : tokenizer-take_lower-given {𝓁, _}
+tokenizer-take_lower = record {
+  take = λ now. (now.p ≤ now.q) × (now.q ≤ now.n);
+  take-measure = λ now. now.n - now.q;
+}
+
+abbrev pub tokenizer-skip {𝓁} : tokenizer-skip-given {𝓁, _}
+tokenizer-skip = record {
+  skip = λ now. (now.p ≤ now.q) × (now.q ≤ now.n);
+  skip-measure = λ now. now.n - now.q;
+}
+
+abbrev pub tokenizer-seek {𝓁} : tokenizer-seek-given {𝓁, _}
+tokenizer-seek = record {
+  seek = λ now. (now.p ≤ now.q) × (now.q ≤ now.n);
+  seek-measure = λ now. now.n - now.q;
+}
+
+abbrev pub tokenizer-word_end {𝓁} : tokenizer-word_end-given {𝓁, _}
+tokenizer-word_end = record {
+  word = λ now. (now.p ≤ now.q) × (now.q ≤ now.n);
+  word-measure = λ now. now.n - now.q;
+}
+
+abbrev pub tokenizer-digits {𝓁} : tokenizer-digits-given {𝓁, _}
+tokenizer-digits = record {
+  digits = λ now. (now.p ≤ now.q) × (now.q ≤ now.n);
+  digits-measure = λ now. now.n - now.q;
+}
+
+-- Comparisons, a byte at a time.
+abbrev pub tokenizer-ahead {𝓁} : tokenizer-ahead-given {𝓁, _}
+tokenizer-ahead = record {
+  letters = λ now. now.i ≤ now.m;
+  letters-measure = λ now. now.m - now.i;
+}
+
+abbrev pub tokenizer-same {𝓁} : tokenizer-same-given {𝓁, _}
+tokenizer-same = record {
+  bytes = λ now. now.i ≤ now.m;
+  bytes-measure = λ now. now.m - now.i;
+}
+
+abbrev pub tokenizer-compare {𝓁} : tokenizer-compare-given {𝓁, _}
+tokenizer-compare = record {
+  bytes = λ now. ⊤;
+  bytes-measure = λ now. length now.input - now.i;
+}
+
+abbrev pub tokenizer-repeated {𝓁} : tokenizer-repeated-given {𝓁, _}
+tokenizer-repeated = record {
+  names = λ now. ⊤;
+  names-measure = λ now. now.m - now.j;
+}
+
+-- The search by halves keeps `hi` inside `starts` less its last entry.
+abbrev pub tokenizer-find {𝓁} : tokenizer-find-given {𝓁, _}
+tokenizer-find = record {
+  halves = λ now. now.hi < now.m;
+  halves-measure = λ now. now.hi - now.lo;
+}
+
+-- The names without `;`, longest first: the input has `k` bytes from p.
+abbrev pub tokenizer-charref {𝓁} : tokenizer-charref-given {𝓁, _}
+tokenizer-charref = record {
+  legacy = λ now. now.p + now.k ≤ now.n;
+  legacy-measure = λ now. now.k;
+}
+
+-- tree.rt. Most loops walk a vector or a range and end when it does; links between nodes are walked with fuel, as a
+-- wrong link could make a cycle; the loops that pop the stack of open elements keep their count equal to its length.
+abbrev pub tree-new_node {𝓁} : tree-new_node-given {𝓁, _}
+tree-new_node = record {
+  words = λ now. ⊤;
+  words-measure = λ now. 16 - now.j;
+}
+
+abbrev pub tree-stage {𝓁} : tree-stage-given {𝓁, _}
+tree-stage = record {
+  bytes = λ now. now.end ≤ length now.src.now;
+  bytes-measure = λ now. now.end - now.i;
+}
+
+abbrev pub tree-restage {𝓁} : tree-restage-given {𝓁, _}
+tree-restage = record {
+  bytes = λ now. now.end ≤ length now.t.old.b;
+  bytes-measure = λ now. now.end - now.i;
+}
+
+abbrev pub tree-compare_word {𝓁} : tree-compare_word-given {𝓁, _}
+tree-compare_word = record {
+  bytes = λ now. (now.end ≤ length now.words.now) × (now.name_end ≤ length now.name.now);
+  bytes-measure = λ now. now.end - now.j;
+}
+
+abbrev pub tree-find_word {𝓁} : tree-find_word-given {𝓁, _}
+tree-find_word = record {
+  halves = λ now. (now.hi ≤ now.count) × (now.count < length now.starts.now);
+  halves-measure = λ now. now.hi - now.lo;
+}
+
+abbrev pub tree-is_word {𝓁} : tree-is_word-given {𝓁, _}
+tree-is_word = record {
+  bytes = λ now. ⊤;
+  bytes-measure = λ now. length now.a - now.i;
+}
+
+abbrev pub tree-starts_any {𝓁} : tree-starts_any-given {𝓁, _}
+tree-starts_any = record {
+  words = λ now. now.w ≤ length now.starts.now;
+  words-measure = λ now. length now.starts - now.w;
+  bytes = λ now. (now.x ≤ now.y) × (now.y ≤ length now.words.now);
+  bytes-measure = λ now. now.y - now.x - now.i;
+}
+
+abbrev pub tree-same_bytes {𝓁} : tree-same_bytes-given {𝓁, _}
+tree-same_bytes = record {
+  bytes = λ now. (now.a ≤ now.b) × (now.b ≤ length now.t.now.b) × (now.c + now.b - now.a ≤ length now.t.now.b);
+  bytes-measure = λ now. now.b - now.a - now.i;
+}
+
+abbrev pub tree-bytes_are {𝓁} : tree-bytes_are-given {𝓁, _}
+tree-bytes_are = record {
+  bytes = λ now. (now.a ≤ now.b) × (now.b ≤ length now.t.now.b);
+  bytes-measure = λ now. now.b - now.a - now.i;
+}
+
+abbrev pub tree-range_is {𝓁} : tree-range_is-given {𝓁, _}
+tree-range_is = record {
+  bytes = λ now. (now.a ≤ now.b) × (now.b ≤ length now.src.now);
+  bytes-measure = λ now. now.b - now.a - now.i;
+}
+
+abbrev pub tree-attribute {𝓁} : tree-attribute-given {𝓁, _}
+tree-attribute = record {
+  records = λ now. ⊤;
+  records-measure = λ now. now.end - now.r;
+}
+
+abbrev pub tree-has_attribute {𝓁} : tree-has_attribute-given {𝓁, _}
+tree-has_attribute = record {
+  records = λ now. ⊤;
+  records-measure = λ now. now.end - now.r;
+  bytes = λ now.
+    (now.x ≤ now.y) × (now.y ≤ length now.t.now.b) × (now.a ≤ now.b) × (now.b ≤ length now.src.now)
+    × (now.y - now.x ≡ now.b - now.a);
+  bytes-measure = λ now. now.y - now.x - now.j;
+}
+
+abbrev pub tree-token_attribute {𝓁} : tree-token_attribute-given {𝓁, _}
+tree-token_attribute = record {
+  spans = λ now. now.j ≤ length now.k.now.spans;
+  spans-measure = λ now. length now.k.spans - now.j;
+  bytes = λ now. (now.a ≤ now.b) × (now.b ≤ length now.k.now.attrs);
+  bytes-measure = λ now. now.b - now.a - now.i;
+}
+
+abbrev pub tree-copy_attributes {𝓁} : tree-copy_attributes-given {𝓁, _}
+tree-copy_attributes = record {
+  spans = λ now. now.j ≤ length now.k.now.spans;
+  spans-measure = λ now. length now.k.spans - now.j;
+}
+
+abbrev pub tree-merge_attributes {𝓁} : tree-merge_attributes-given {𝓁, _}
+tree-merge_attributes = record {
+  own = λ now. ⊤;
+  own-measure = λ now. now.end - now.r;
+  spans = λ now. now.j ≤ length now.k.now.spans;
+  spans-measure = λ now. length now.k.spans - now.j;
+}
+
+abbrev pub tree-same_attributes {𝓁} : tree-same_attributes-given {𝓁, _}
+tree-same_attributes = record {
+  mine = λ now. ⊤;
+  mine-measure = λ now. now.xe - now.r;
+  theirs = λ now. ⊤;
+  theirs-measure = λ now. now.ye - now.s;
+}
+
+abbrev pub tree-has_child {𝓁} : tree-has_child-given {𝓁, _}
+tree-has_child = record {
+  children = λ now. ⊤;
+  children-measure = λ now. now.fuel;
+}
+
+abbrev pub tree-stack_index {𝓁} : tree-stack_index-given {𝓁, _}
+tree-stack_index = record {
+  stack = λ now. now.i ≤ length now.t.now.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-in_template {𝓁} : tree-in_template-given {𝓁, _}
+tree-in_template = record {
+  stack = λ now. now.i ≤ length now.t.now.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-template_on_stack {𝓁} : tree-template_on_stack-given {𝓁, _}
+tree-template_on_stack = record {
+  stack = λ now. now.i ≤ length now.t.now.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-in_scope {𝓁} : tree-in_scope-given {𝓁, _}
+tree-in_scope = record {
+  stack = λ now. now.i ≤ length now.t.now.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-node_in_scope {𝓁} : tree-node_in_scope-given {𝓁, _}
+tree-node_in_scope = record {
+  stack = λ now. now.i ≤ length now.t.now.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-flag_in_scope {𝓁} : tree-flag_in_scope-given {𝓁, _}
+tree-flag_in_scope = record {
+  stack = λ now. now.i ≤ length now.t.now.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-place {𝓁} : tree-place-given {𝓁, _}
+tree-place = record {
+  stack = λ now. now.i ≤ length now.t.now.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-pop_until {𝓁} : tree-pop_until-given {𝓁, _}
+tree-pop_until = record {
+  stack = λ now. now.n ≡ length now.t.old.open;
+  stack-measure = λ now. now.n;
+}
+
+abbrev pub tree-pop_until_flag {𝓁} : tree-pop_until_flag-given {𝓁, _}
+tree-pop_until_flag = record {
+  stack = λ now. now.n ≡ length now.t.old.open;
+  stack-measure = λ now. now.n;
+}
+
+abbrev pub tree-implied {𝓁} : tree-implied-given {𝓁, _}
+tree-implied = record {
+  stack = λ now. now.n ≡ length now.t.old.open;
+  stack-measure = λ now. now.n;
+}
+
+abbrev pub tree-implied_thoroughly {𝓁} : tree-implied_thoroughly-given {𝓁, _}
+tree-implied_thoroughly = record {
+  stack = λ now. now.n ≡ length now.t.old.open;
+  stack-measure = λ now. now.n;
+}
+
+abbrev pub tree-clear_back {𝓁} : tree-clear_back-given {𝓁, _}
+tree-clear_back = record {
+  stack = λ now. now.n ≡ length now.t.old.open;
+  stack-measure = λ now. now.n;
+}
+
+abbrev pub tree-close_cell {𝓁} : tree-close_cell-given {𝓁, _}
+tree-close_cell = record {
+  stack = λ now. now.n ≡ length now.t.old.open;
+  stack-measure = λ now. now.n;
+}
+
+abbrev pub tree-clear_to_marker {𝓁} : tree-clear_to_marker-given {𝓁, _}
+tree-clear_to_marker = record {
+  list = λ now. now.n ≡ length now.t.old.active;
+  list-measure = λ now. now.n;
+}
+
+abbrev pub tree-reset_mode {𝓁} : tree-reset_mode-given {𝓁, _}
+tree-reset_mode = record {
+  stack = λ now. now.i ≤ length now.t.old.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-active_index {𝓁} : tree-active_index-given {𝓁, _}
+tree-active_index = record {
+  list = λ now. now.i ≤ length now.t.now.active;
+  list-measure = λ now. now.i;
+}
+
+abbrev pub tree-formatting_index {𝓁} : tree-formatting_index-given {𝓁, _}
+tree-formatting_index = record {
+  list = λ now. now.i ≤ length now.t.now.active;
+  list-measure = λ now. now.i;
+}
+
+-- Each step looks at one more entry and counts it at most once.
+abbrev pub tree-push_formatting {𝓁} : tree-push_formatting-given {𝓁, _}
+tree-push_formatting = record {
+  list = λ now. (now.i ≤ length now.t.old.active) × (now.count + now.i ≤ length now.t.old.active);
+  list-measure = λ now. now.i;
+}
+
+abbrev pub tree-other_end_tag {𝓁} : tree-other_end_tag-given {𝓁, _}
+tree-other_end_tag = record {
+  stack = λ now. now.i ≤ length now.t.old.open;
+  stack-measure = λ now. now.i;
+}
+
+abbrev pub tree-body_start {𝓁} : tree-body_start-given {𝓁, _}
+tree-body_start = record {
+  items = λ now. now.i ≤ length now.t.old.open;
+  items-measure = λ now. now.i;
+  terms = λ now. now.i ≤ length now.t.old.open;
+  terms-measure = λ now. now.i;
+}
+
+abbrev pub tree-reconstruct {𝓁} : tree-reconstruct-given {𝓁, _}
+tree-reconstruct = record {
+  rewind = λ now. now.i ≤ length now.t.old.active;
+  rewind-measure = λ now. now.i;
+  create = λ now. ⊤;
+  create-measure = λ now. now.end - now.i;
+}
+
+abbrev pub tree-adoption {𝓁} : tree-adoption-given {𝓁, _}
+tree-adoption = record {
+  outer = λ now. ⊤;
+  outer-measure = λ now. 8 - now.outer;
+  furthest = λ now. ⊤;
+  furthest-measure = λ now. length now.t.open - now.fb_i;
+  inner = λ now. ⊤;
+  inner-measure = λ now. now.node_i;
+  children = λ now. ⊤;
+  children-measure = λ now. now.fuel;
+}
+
+abbrev pub tree-build {𝓁} : tree-build-given {𝓁, _}
+tree-build = record {
+  letters = λ now. ⊤;
+  letters-measure = λ now. length now.context - now.i;
+  tokens = λ now. ⊤;
+  tokens-measure = λ now. now.fuel;
+}
+
+-- A run ends after its first byte, so each run takes at least one.
+abbrev pub tree-characters {𝓁} : tree-characters-given {𝓁, _}
+tree-characters = record {
+  runs = λ now. ⊤;
+  runs-measure = λ now. now.e - now.s;
+  run = λ now. (now.s < now.j) × (now.j ≤ now.e);
+  run-measure = λ now. now.e - now.j;
+}
+
+abbrev pub tree-process {𝓁} : tree-process-given {𝓁, _}
+tree-process = record {
+  again = λ now. ⊤;
+  again-measure = λ now. now.fuel;
+}
+
+abbrev pub tree-foreign {𝓁} : tree-foreign-given {𝓁, _}
+tree-foreign = record {
+  nulls = λ now. ⊤;
+  nulls-measure = λ now. now.end - now.i;
+  breakout = λ now. now.n ≡ length now.t.old.open;
+  breakout-measure = λ now. now.n;
+  names = λ now. now.i < length now.t.old.open;
+  names-measure = λ now. now.i;
+}
+
+abbrev pub tree-in_table_text {𝓁} : tree-in_table_text-given {𝓁, _}
+tree-in_table_text = record {
+  bytes = λ now. ⊤;
+  bytes-measure = λ now. now.end - now.i;
+  pending = λ now. ⊤;
+  pending-measure = λ now. length now.t.pending - now.i;
+}
+
+abbrev pub tree-copy_node {𝓁} : tree-copy_node-given {𝓁, _}
+tree-copy_node = record {
+  words = λ now. ⊤;
+  words-measure = λ now. 15 - now.f;
+}
+
+abbrev pub tree-copy_children {𝓁} : tree-copy_children-given {𝓁, _}
+tree-copy_children = record {
+  clear = λ now. ⊤;
+  clear-measure = λ now. now.fuel;
+  tree = λ now. ⊤;
+  tree-measure = λ now. now.steps;
+  up = λ now. ⊤;
+  up-measure = λ now. now.up;
+}
+
+abbrev pub tree-next_in {𝓁} : tree-next_in-given {𝓁, _}
+tree-next_in = record {
+  up = λ now. ⊤;
+  up-measure = λ now. now.fuel;
+}
+
+abbrev pub tree-select_of {𝓁} : tree-select_of-given {𝓁, _}
+tree-select_of = record {
+  up = λ now. ⊤;
+  up-measure = λ now. now.fuel;
+}
+
+abbrev pub tree-selected_option {𝓁} : tree-selected_option-given {𝓁, _}
+tree-selected_option = record {
+  tree = λ now. ⊤;
+  tree-measure = λ now. now.fuel;
+}
+
+abbrev pub tree-selected_contents {𝓁} : tree-selected_contents-given {𝓁, _}
+tree-selected_contents = record {
+  nodes = λ now. ⊤;
+  nodes-measure = λ now. now.count - now.i;
 }

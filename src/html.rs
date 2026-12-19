@@ -1,14 +1,19 @@
 // Copyright 2026 olivetty (https://github.com/olivetty)
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! The page converter: a forgiving HTML tokenizer with no tree, and the Markdown it writes. Text that a person would
-//! not see is dropped: comments, scripts, styles, elements marked `hidden` or styled `display:none`,
-//! `visibility:hidden`, `font-size:0` or `opacity:0` inline, and invisible characters (zero-width, direction
-//! overrides, tag characters). Styles from separate CSS files are not read, so text hidden by a class still passes.
+//! The page converter: the Markdown of the tree that `tree.rt` builds as a browser does (docs/HTML.md). The writer
+//! walks the tree in document order and writes as it goes. Text that a person would not see is dropped: comments,
+//! scripts, styles, elements marked `hidden` or styled `display:none`, `visibility:hidden`, `font-size:0` or
+//! `opacity:0` inline, and invisible characters (zero-width, direction overrides, tag characters). Styles from
+//! separate CSS files are not read, so text hidden by a class still passes.
 //!
-//! Moved out of main.rs on 2026-12-19 so that cargo-fuzz (fuzz/) can build it alone; the code is unchanged.
+//! Until 2026-12-19 the writer read the tokens of its own forgiving tokenizer, with no tree; it is the same writer.
 
 use std::collections::HashMap;
+
+use crate::tokenizer;
+use crate::tree;
+use crate::tree::Tree;
 
 // ---------------------------------------------------------------------------------------------------------
 // Bytes and names
@@ -17,20 +22,12 @@ pub fn lower(c: u8) -> u8 {
     if c >= b'A' && c <= b'Z' { c + 32 } else { c }
 }
 
-pub fn is_alpha(c: u8) -> bool {
-    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
-}
-
 pub fn is_digit(c: u8) -> bool {
     c >= b'0' && c <= b'9'
 }
 
 pub fn is_space(c: u8) -> bool {
     c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' || c == 0x0c
-}
-
-pub fn is_name_char(c: u8) -> bool {
-    is_alpha(c) || is_digit(c) || c == b'-' || c == b':' || c == b'_'
 }
 
 /// The same bytes, compared one by one.
@@ -75,42 +72,8 @@ pub fn find_ci(s: &[u8], from: usize, p: &[u8]) -> usize {
     s.len()
 }
 
-pub fn contains(s: &[u8], p: &[u8]) -> bool {
-    find_ci(s, 0, p) < s.len()
-}
-
 // ---------------------------------------------------------------------------------------------------------
-// Tokens
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum Kind {
-    Text,
-    Start,
-    End,
-}
-
-pub struct Tok {
-    pub kind: Kind,
-    /// Lowercase tag name, empty for text.
-    pub name: Vec<u8>,
-    /// Text: its span. Start tag: the span of its attributes.
-    pub a: usize,
-    pub b: usize,
-    /// Written as `<x/>`.
-    pub closed: bool,
-}
-
-/// Elements whose content is raw text up to their end tag.
-pub fn is_raw(n: &[u8]) -> bool {
-    is(n, b"script") || is(n, b"style") || is(n, b"textarea") || is(n, b"title") || is(n, b"xmp")
-        || is(n, b"noembed") || is(n, b"noframes") || is(n, b"iframe")
-}
-
-pub fn is_void(n: &[u8]) -> bool {
-    is(n, b"br") || is(n, b"img") || is(n, b"hr") || is(n, b"input") || is(n, b"meta") || is(n, b"link")
-        || is(n, b"area") || is(n, b"base") || is(n, b"col") || is(n, b"embed") || is(n, b"param")
-        || is(n, b"source") || is(n, b"track") || is(n, b"wbr")
-}
+// Elements of the tree
 
 #[derive(Default)]
 pub struct Stats {
@@ -118,147 +81,6 @@ pub struct Stats {
     pub hidden: usize,
     pub skipped: usize,
     pub invisible: usize,
-}
-
-pub fn tokenize(s: &[u8], stats: &mut Stats) -> Vec<Tok> {
-    let n = s.len();
-    let mut toks = Vec::new();
-    let mut i = 0;
-    while i < n {
-        if s[i] != b'<' {
-            let mut j = i + 1;
-            while j < n && s[j] != b'<' {
-                j += 1;
-            }
-            toks.push(Tok { kind: Kind::Text, name: Vec::new(), a: i, b: j, closed: false });
-            i = j;
-            continue;
-        }
-        if starts_ci(s, i, b"<!--") {
-            let e = find_ci(s, i + 4, b"-->");
-            stats.comments += 1;
-            i = if e < n { e + 3 } else { n };
-            continue;
-        }
-        let c = if i + 1 < n { s[i + 1] } else { 0 };
-        if c == b'!' || c == b'?' {
-            let mut j = i + 2;
-            while j < n && s[j] != b'>' {
-                j += 1;
-            }
-            i = if j < n { j + 1 } else { n };
-            continue;
-        }
-        if c == b'/' && i + 2 < n && is_alpha(s[i + 2]) {
-            let mut j = i + 2;
-            let mut name = Vec::new();
-            while j < n && is_name_char(s[j]) {
-                name.push(lower(s[j]));
-                j += 1;
-            }
-            while j < n && s[j] != b'>' {
-                j += 1;
-            }
-            toks.push(Tok { kind: Kind::End, name, a: 0, b: 0, closed: false });
-            i = if j < n { j + 1 } else { n };
-            continue;
-        }
-        if is_alpha(c) {
-            let mut j = i + 1;
-            let mut name = Vec::new();
-            while j < n && is_name_char(s[j]) {
-                name.push(lower(s[j]));
-                j += 1;
-            }
-            let a = j;
-            while j < n && s[j] != b'>' {
-                if s[j] == b'"' || s[j] == b'\'' {
-                    let q = s[j];
-                    j += 1;
-                    while j < n && s[j] != q {
-                        j += 1;
-                    }
-                }
-                if j < n {
-                    j += 1;
-                }
-            }
-            let b = j;
-            let closed = b > a && s[b - 1] == b'/';
-            i = if j < n { j + 1 } else { n };
-            let raw = is_raw(&name) && !closed;
-            let mut end = Vec::new();
-            if raw {
-                end.push(b'<');
-                end.push(b'/');
-                end.extend_from_slice(&name);
-            }
-            toks.push(Tok { kind: Kind::Start, name, a, b, closed });
-            if raw {
-                let e = find_ci(s, i, &end);
-                if e > i {
-                    toks.push(Tok { kind: Kind::Text, name: Vec::new(), a: i, b: e, closed: false });
-                }
-                i = e;
-            }
-            continue;
-        }
-        // A lone '<' is text.
-        toks.push(Tok { kind: Kind::Text, name: Vec::new(), a: i, b: i + 1, closed: false });
-        i += 1;
-    }
-    toks
-}
-
-/// The span of the value of attribute `want` (lowercase) among `s[a..b]`, if the tag has it.
-pub fn attr(s: &[u8], a: usize, b: usize, want: &[u8]) -> Option<(usize, usize)> {
-    let mut i = a;
-    while i < b {
-        while i < b && (is_space(s[i]) || s[i] == b'/') {
-            i += 1;
-        }
-        let n0 = i;
-        while i < b && !is_space(s[i]) && s[i] != b'=' && s[i] != b'/' {
-            i += 1;
-        }
-        let n1 = i;
-        while i < b && is_space(s[i]) {
-            i += 1;
-        }
-        let mut v0 = i;
-        let mut v1 = i;
-        if i < b && s[i] == b'=' {
-            i += 1;
-            while i < b && is_space(s[i]) {
-                i += 1;
-            }
-            if i < b && (s[i] == b'"' || s[i] == b'\'') {
-                let q = s[i];
-                i += 1;
-                v0 = i;
-                while i < b && s[i] != q {
-                    i += 1;
-                }
-                v1 = i;
-                if i < b {
-                    i += 1;
-                }
-            } else {
-                v0 = i;
-                while i < b && !is_space(s[i]) {
-                    i += 1;
-                }
-                v1 = i;
-            }
-        }
-        if n1 > n0 && n1 - n0 == want.len() && starts_ci(s, n0, want) {
-            return Some((v0, v1));
-        }
-        if i == n0 {
-            i += 1;
-        }
-    }
-    None
 }
 
 /// `decl` appears in the squeezed style text and is not the start of a longer number (`opacity:0.5`).
@@ -278,17 +100,94 @@ pub fn has_decl(style: &[u8], decl: &[u8]) -> bool {
     false
 }
 
-/// Hidden from a person by the tag itself.
-pub fn hidden(s: &[u8], t: &Tok) -> bool {
-    if attr(s, t.a, t.b, b"hidden").is_some() {
+/// Bytes `a..b` of the tree's buffer; none if the range is not in it.
+pub fn bytes_of(t: &Tree, a: u32, b: u32) -> &[u8] {
+    let (a, b) = (a as usize, b as usize);
+    if a <= b && b <= t.b.len() {
+        &t.b[a..b]
+    } else {
+        &[]
+    }
+}
+
+/// The name of element `e`, lowercase for an HTML element.
+pub fn name_of(t: &Tree, e: u32) -> &[u8] {
+    bytes_of(t, tree::get(t, e, tree::START), tree::get(t, e, tree::END))
+}
+
+/// The value of attribute `name` (lowercase) of element `e`, as a range of the tree's bytes.
+pub fn value(t: &Tree, e: u32, name: &[u8]) -> Option<(usize, usize)> {
+    let (a, b) = tree::attribute(t, e, name);
+    if a <= b && b <= t.b.len() {
+        Some((a, b))
+    } else {
+        None
+    }
+}
+
+/// The node after `n` in document order, inside `root`; 0 after the last.
+pub fn next_node(t: &Tree, n: u32, root: u32) -> u32 {
+    let first = tree::get(t, n, tree::FIRST);
+    if first != 0 {
+        return first;
+    }
+    let mut node = n;
+    while node != root && node != 0 {
+        let next = tree::get(t, node, tree::NEXT);
+        if next != 0 {
+            return next;
+        }
+        node = tree::get(t, node, tree::PARENT);
+    }
+    0
+}
+
+/// The text of `s[a..b]` without invisible characters, and its outer white space trimmed.
+pub fn cleaned(s: &[u8], a: usize, b: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = a;
+    while i < b {
+        let (cp, len) = utf8(s, i, b);
+        if !invisible(cp) {
+            push_utf8(&mut out, cp);
+        }
+        i += len;
+    }
+    let mut x = 0;
+    while x < out.len() && is_space(out[x]) {
+        x += 1;
+    }
+    let mut y = out.len();
+    while y > x && is_space(out[y - 1]) {
+        y -= 1;
+    }
+    out[x..y].to_vec()
+}
+
+/// The text of the children of element `e` that are text, cleaned.
+pub fn text_of(t: &Tree, e: u32) -> Vec<u8> {
+    let mut all = Vec::new();
+    let mut c = tree::get(t, e, tree::FIRST);
+    while c != 0 {
+        if tree::get(t, c, tree::KIND) == tree::TEXT {
+            all.extend_from_slice(bytes_of(t, tree::get(t, c, tree::START), tree::get(t, c, tree::END)));
+        }
+        c = tree::get(t, c, tree::NEXT);
+    }
+    cleaned(&all, 0, all.len())
+}
+
+/// Hidden from a person by the element itself.
+pub fn hidden(t: &Tree, e: u32) -> bool {
+    if value(t, e, b"hidden").is_some() {
         return true;
     }
-    if let Some((x, y)) = attr(s, t.a, t.b, b"style") {
+    if let Some((x, y)) = value(t, e, b"style") {
         let mut st = Vec::new();
         let mut k = x;
         while k < y {
-            if !is_space(s[k]) {
-                st.push(lower(s[k]));
+            if !is_space(t.b[k]) {
+                st.push(lower(t.b[k]));
             }
             k += 1;
         }
@@ -401,163 +300,6 @@ pub fn invisible(cp: u32) -> bool {
 
 pub fn white(cp: u32) -> bool {
     cp == 0x20 || cp == 0x09 || cp == 0x0A || cp == 0x0D || cp == 0x0C || cp == 0xA0
-}
-
-pub fn named(n: &[u8]) -> u32 {
-    if is(n, b"amp") { return 38; }
-    if is(n, b"lt") { return 60; }
-    if is(n, b"gt") { return 62; }
-    if is(n, b"quot") { return 34; }
-    if is(n, b"apos") { return 39; }
-    if is(n, b"nbsp") { return 0xA0; }
-    if is(n, b"copy") { return 0xA9; }
-    if is(n, b"reg") { return 0xAE; }
-    if is(n, b"trade") { return 0x2122; }
-    if is(n, b"mdash") { return 0x2014; }
-    if is(n, b"ndash") { return 0x2013; }
-    if is(n, b"hellip") { return 0x2026; }
-    if is(n, b"lsquo") { return 0x2018; }
-    if is(n, b"rsquo") { return 0x2019; }
-    if is(n, b"sbquo") { return 0x201A; }
-    if is(n, b"ldquo") { return 0x201C; }
-    if is(n, b"rdquo") { return 0x201D; }
-    if is(n, b"bdquo") { return 0x201E; }
-    if is(n, b"laquo") { return 0xAB; }
-    if is(n, b"raquo") { return 0xBB; }
-    if is(n, b"middot") { return 0xB7; }
-    if is(n, b"bull") { return 0x2022; }
-    if is(n, b"times") { return 0xD7; }
-    if is(n, b"divide") { return 0xF7; }
-    if is(n, b"deg") { return 0xB0; }
-    if is(n, b"plusmn") { return 0xB1; }
-    if is(n, b"para") { return 0xB6; }
-    if is(n, b"sect") { return 0xA7; }
-    if is(n, b"euro") { return 0x20AC; }
-    if is(n, b"pound") { return 0xA3; }
-    if is(n, b"cent") { return 0xA2; }
-    if is(n, b"yen") { return 0xA5; }
-    if is(n, b"larr") { return 0x2190; }
-    if is(n, b"rarr") { return 0x2192; }
-    if is(n, b"uarr") { return 0x2191; }
-    if is(n, b"darr") { return 0x2193; }
-    if is(n, b"le") { return 0x2264; }
-    if is(n, b"ge") { return 0x2265; }
-    if is(n, b"ne") { return 0x2260; }
-    if is(n, b"minus") { return 0x2212; }
-    if is(n, b"shy") { return 0xAD; }
-    if is(n, b"zwj") { return 0x200D; }
-    if is(n, b"zwnj") { return 0x200C; }
-    if is(n, b"lrm") { return 0x200E; }
-    if is(n, b"rlm") { return 0x200F; }
-    if is(n, b"thinsp") { return 0x2009; }
-    if is(n, b"ensp") { return 0x2002; }
-    if is(n, b"emsp") { return 0x2003; }
-    if is(n, b"hairsp") { return 0x200A; }
-    if is(n, b"frac12") { return 0xBD; }
-    if is(n, b"frac14") { return 0xBC; }
-    if is(n, b"frac34") { return 0xBE; }
-    if is(n, b"sup2") { return 0xB2; }
-    if is(n, b"sup3") { return 0xB3; }
-    if is(n, b"micro") { return 0xB5; }
-    if is(n, b"pi") { return 0x3C0; }
-    if is(n, b"acirc") { return 0xE2; }
-    if is(n, b"Acirc") { return 0xC2; }
-    if is(n, b"icirc") { return 0xEE; }
-    if is(n, b"Icirc") { return 0xCE; }
-    if is(n, b"abreve") { return 0x103; }
-    if is(n, b"Abreve") { return 0x102; }
-    if is(n, b"aacute") { return 0xE1; }
-    if is(n, b"eacute") { return 0xE9; }
-    if is(n, b"iacute") { return 0xED; }
-    if is(n, b"oacute") { return 0xF3; }
-    if is(n, b"uacute") { return 0xFA; }
-    if is(n, b"agrave") { return 0xE0; }
-    if is(n, b"egrave") { return 0xE8; }
-    if is(n, b"auml") { return 0xE4; }
-    if is(n, b"ouml") { return 0xF6; }
-    if is(n, b"uuml") { return 0xFC; }
-    if is(n, b"szlig") { return 0xDF; }
-    if is(n, b"ccedil") { return 0xE7; }
-    if is(n, b"ntilde") { return 0xF1; }
-    0
-}
-
-/// Decodes the character reference at `s[i] == '&'`: the code point and how many bytes it used.
-pub fn entity(s: &[u8], i: usize, b: usize) -> (u32, usize) {
-    let mut j = i + 1;
-    if j < b && s[j] == b'#' {
-        j += 1;
-        let hex = j < b && (s[j] == b'x' || s[j] == b'X');
-        if hex {
-            j += 1;
-        }
-        let d0 = j;
-        let mut v: u32 = 0;
-        while j < b && j - d0 < 8 {
-            let c = s[j];
-            let d = if is_digit(c) {
-                (c - b'0') as u32
-            } else if hex && lower(c) >= b'a' && lower(c) <= b'f' {
-                (lower(c) - b'a' + 10) as u32
-            } else {
-                break;
-            };
-            v = if hex { v * 16 + d } else { v * 10 + d };
-            j += 1;
-        }
-        if j == d0 {
-            return (38, 1);
-        }
-        if j < b && s[j] == b';' {
-            j += 1;
-        }
-        if v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) {
-            v = 0xFFFD;
-        }
-        return (v, j - i);
-    }
-    let n0 = j;
-    while j < b && (is_alpha(s[j]) || is_digit(s[j])) && j - n0 < 10 {
-        j += 1;
-    }
-    if j > n0 {
-        let cp = named(&s[n0..j]);
-        if cp != 0 {
-            if j < b && s[j] == b';' {
-                return (cp, j + 1 - i);
-            }
-            // A few old names work without the semicolon.
-            let name = &s[n0..j];
-            if is(name, b"amp") || is(name, b"lt") || is(name, b"gt") || is(name, b"quot") || is(name, b"nbsp")
-                || is(name, b"copy")
-            {
-                return (cp, j - i);
-            }
-        }
-    }
-    (38, 1)
-}
-
-/// The text of `s[a..b]` with references decoded and outer white space trimmed.
-pub fn decoded(s: &[u8], a: usize, b: usize) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut i = a;
-    while i < b {
-        let (cp, len) = if s[i] == b'&' { entity(s, i, b) } else { utf8(s, i, b) };
-        if !invisible(cp) {
-            push_utf8(&mut out, cp);
-        }
-        i += len;
-    }
-    let mut x = 0;
-    while x < out.len() && is_space(out[x]) {
-        x += 1;
-    }
-    let mut y = out.len();
-    while y > x && is_space(out[y - 1]) {
-        y -= 1;
-    }
-    out[x..y].to_vec()
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -880,7 +622,7 @@ impl<'a> Conv<'a> {
         let s = self.s;
         let mut i = a;
         while i < b {
-            let (cp, len) = if s[i] == b'&' { entity(s, i, b) } else { utf8(s, i, b) };
+            let (cp, len) = utf8(s, i, b);
             self.put(cp);
             i += len;
         }
@@ -989,10 +731,10 @@ impl<'a> Conv<'a> {
         self.block(1);
     }
 
-    fn start(&mut self, toks: &[Tok], i: usize) {
+    fn start(&mut self, t: &Tree, e: u32) {
         let s = self.s;
-        let t = &toks[i];
-        match tag(&t.name) {
+        let name = name_of(t, e);
+        match tag(name) {
             Tag::P => self.block(2),
             Tag::Block => self.block(1),
             Tag::Br => {
@@ -1023,10 +765,10 @@ impl<'a> Conv<'a> {
                 self.heading += 1;
             }
             Tag::Ul | Tag::Ol => {
-                let ordered = tag(&t.name) == Tag::Ol;
+                let ordered = tag(name) == Tag::Ol;
                 let mut first = 1;
                 if ordered {
-                    if let Some((x, y)) = attr(s, t.a, t.b, b"start") {
+                    if let Some((x, y)) = value(t, e, b"start") {
                         let mut v: usize = 0;
                         let mut k = x;
                         while k < y && is_digit(s[k]) && v < 100_000 {
@@ -1100,8 +842,8 @@ impl<'a> Conv<'a> {
                 if self.has_inline(Tag::A) {
                     return;
                 }
-                if let Some((x, y)) = attr(s, t.a, t.b, b"href") {
-                    let href = decoded(s, x, y);
+                if let Some((x, y)) = value(t, e, b"href") {
+                    let href = cleaned(s, x, y);
                     if href.is_empty() || href[0] == b'#' || starts_ci(&href, 0, b"javascript:") {
                         return;
                     }
@@ -1110,8 +852,8 @@ impl<'a> Conv<'a> {
                 }
             }
             Tag::Img => {
-                if let Some((x, y)) = attr(s, t.a, t.b, b"alt") {
-                    let alt = decoded(s, x, y);
+                if let Some((x, y)) = value(t, e, b"alt") {
+                    let alt = cleaned(s, x, y);
                     if !alt.is_empty() {
                         self.raw(b"[image: ");
                         let mut k = 0;
@@ -1126,28 +868,23 @@ impl<'a> Conv<'a> {
             }
             Tag::Table => {
                 // A data table has header cells and no table inside it; any other is for layout.
-                let mut depth = 1;
                 let mut th = false;
                 let mut nested = false;
-                let mut j = i + 1;
-                while j < toks.len() {
-                    let u = &toks[j];
-                    if is(&u.name, b"table") {
-                        if u.kind == Kind::Start {
-                            // A table inside settles it: a layout table. Stopping here keeps nested tables linear
-                            // (scanning each to its end took 4 s for 50,000 unclosed ones).
+                let mut n = tree::get(t, e, tree::FIRST);
+                while n != 0 {
+                    if tree::get(t, n, tree::KIND) == tree::ELEMENT && tree::get(t, n, tree::NS) == tree::HTML {
+                        let m = name_of(t, n);
+                        if is(m, b"table") {
+                            // A table inside settles it: a layout table. Stopping here keeps nested tables linear:
+                            // each node is looked at for its nearest table only.
                             nested = true;
                             break;
-                        } else if u.kind == Kind::End {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
                         }
-                    } else if u.kind == Kind::Start && depth == 1 && is(&u.name, b"th") {
-                        th = true;
+                        if is(m, b"th") {
+                            th = true;
+                        }
                     }
-                    j += 1;
+                    n = next_node(t, n, e);
                 }
                 self.block(2);
                 self.tables.push(Table { data: th && !nested, rows: 0, cells: 0, in_row: false, in_cell: false });
@@ -1267,30 +1004,10 @@ impl<'a> Conv<'a> {
     }
 }
 
-/// The token after the end of the element that starts at `i`, matching names only.
-pub fn element_end(toks: &[Tok], i: usize) -> usize {
-    let mut depth = 0usize;
-    let mut j = i;
-    while j < toks.len() {
-        let u = &toks[j];
-        if is(&u.name, &toks[i].name) {
-            if u.kind == Kind::Start && !u.closed {
-                depth += 1;
-            } else if u.kind == Kind::End {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return j;
-                }
-            }
-        }
-        j += 1;
-    }
-    toks.len()
-}
-
 pub struct Converted {
     pub page: Vec<u8>,
-    pub tokens: usize,
+    /// The nodes of the tree.
+    pub nodes: usize,
     pub links: usize,
     pub stats: Stats,
     /// Where the list of numbered links begins in `page`: before it are the header and the text.
@@ -1301,49 +1018,64 @@ pub struct Converted {
 
 /// The Markdown for the page `s`, whose address is `base` (empty if unknown).
 pub fn convert(s: &[u8], base_in: &[u8]) -> Converted {
+    let input = tokenizer::newlines(s);
+    let t = tree::parse(&input);
     let mut base = base_in.to_vec();
     let mut stats = Stats::default();
-    let toks = tokenize(s, &mut stats);
 
-    // The title, a <base> that changes where links point, and the page's main part if it has exactly one.
+    // The comments, in the document and in templates' contents.
+    let count = t.n.len() / 16;
+    let mut k = 2;
+    while k < count {
+        if tree::get(&t, k as u32, tree::KIND) == tree::COMMENT_NODE {
+            stats.comments += 1;
+        }
+        k += 1;
+    }
+
+    // The title, the first <base> with an address (it changes where links point), and the page's main part if it
+    // has exactly one.
     let mut title = Vec::new();
+    let mut has_base = false;
     let mut mains = Vec::new();
     let mut articles = Vec::new();
-    let mut i = 0;
-    while i < toks.len() {
-        let t = &toks[i];
-        if t.kind == Kind::Start {
-            if title.is_empty() && is(&t.name, b"title") && i + 1 < toks.len() && toks[i + 1].kind == Kind::Text {
-                title = decoded(s, toks[i + 1].a, toks[i + 1].b);
-            } else if is(&t.name, b"base") {
-                if let Some((x, y)) = attr(s, t.a, t.b, b"href") {
-                    let href = decoded(s, x, y);
-                    base = resolve(&base, &href);
+    let mut n = tree::get(&t, 1, tree::FIRST);
+    while n != 0 {
+        if tree::get(&t, n, tree::KIND) == tree::ELEMENT && tree::get(&t, n, tree::NS) == tree::HTML {
+            let name = name_of(&t, n);
+            if is(name, b"title") {
+                if title.is_empty() {
+                    title = text_of(&t, n);
                 }
-            } else if is(&t.name, b"main") {
-                mains.push(i);
-            } else if is(&t.name, b"article") {
-                articles.push(i);
-            } else if let Some((x, y)) = attr(s, t.a, t.b, b"role") {
-                if is(&s[x..y], b"main") {
-                    mains.push(i);
+            } else if is(name, b"base") {
+                if !has_base {
+                    if let Some((x, y)) = value(&t, n, b"href") {
+                        let href = cleaned(&t.b, x, y);
+                        base = resolve(&base, &href);
+                        has_base = true;
+                    }
+                }
+            } else if is(name, b"main") {
+                mains.push(n);
+            } else if is(name, b"article") {
+                articles.push(n);
+            } else if let Some((x, y)) = value(&t, n, b"role") {
+                if is(&t.b[x..y], b"main") {
+                    mains.push(n);
                 }
             }
         }
-        i += 1;
+        n = next_node(&t, n, 1);
     }
-    let mut from = 0;
-    let mut to = toks.len();
+    let mut root = 1;
     if mains.len() == 1 {
-        from = mains[0];
-        to = element_end(&toks, from);
+        root = mains[0];
     } else if mains.is_empty() && articles.len() == 1 {
-        from = articles[0];
-        to = element_end(&toks, from);
+        root = articles[0];
     }
 
     let mut c = Conv {
-        s,
+        s: &t.b,
         base: base.clone(),
         out: Vec::new(),
         breaks: 0,
@@ -1363,49 +1095,45 @@ pub fn convert(s: &[u8], base_in: &[u8]) -> Converted {
         stats,
     };
 
-    // Elements that are dropped with everything inside them.
-    let mut skip_name: Vec<u8> = Vec::new();
-    let mut skip_depth = 0usize;
-    let mut i = from;
-    while i < to {
-        let t = &toks[i];
-        i += 1;
-        if skip_depth > 0 {
-            if is(&t.name, &skip_name) {
-                if t.kind == Kind::Start && !t.closed {
-                    skip_depth += 1;
-                } else if t.kind == Kind::End {
-                    skip_depth -= 1;
-                }
-            } else if t.kind == Kind::Start && is(&skip_name, b"head") && is(&t.name, b"body") {
-                // A page that never closes its head.
-                skip_depth = 0;
-                c.start(&toks, i - 1);
-            }
+    // The walk: an element is entered, then its children, then left; one that is dropped is not entered.
+    let mut todo: Vec<(u32, bool)> = Vec::new();
+    todo.push((root, false));
+    while let Some((n, leave)) = todo.pop() {
+        if leave {
+            c.end(name_of(&t, n));
             continue;
         }
-        match t.kind {
-            Kind::Text => c.text(t.a, t.b),
-            Kind::End => c.end(&t.name),
-            Kind::Start => {
-                let is_hidden = hidden(s, t);
-                let dialog_closed = is(&t.name, b"dialog") && attr(s, t.a, t.b, b"open").is_none();
-                // A link to the page in another language, such as Wikipedia's list of 300.
-                let other_language = is(&t.name, b"a") && attr(s, t.a, t.b, b"hreflang").is_some();
-                if is_hidden || dialog_closed || other_language || is_dropped(&t.name) {
-                    if is_hidden || dialog_closed {
-                        c.stats.hidden += 1;
-                    } else {
-                        c.stats.skipped += 1;
-                    }
-                    if !is_void(&t.name) && !t.closed {
-                        skip_name = t.name.clone();
-                        skip_depth = 1;
-                    }
-                    continue;
+        let kind = tree::get(&t, n, tree::KIND);
+        if kind == tree::TEXT {
+            c.text(tree::get(&t, n, tree::START) as usize, tree::get(&t, n, tree::END) as usize);
+            continue;
+        }
+        if kind == tree::ELEMENT {
+            let name = name_of(&t, n);
+            let html = tree::get(&t, n, tree::NS) == tree::HTML;
+            let is_hidden = hidden(&t, n);
+            let dialog_closed = html && is(name, b"dialog") && value(&t, n, b"open").is_none();
+            // A link to the page in another language, such as Wikipedia's list of 300.
+            let other_language = html && is(name, b"a") && value(&t, n, b"hreflang").is_some();
+            if is_hidden || dialog_closed || other_language || is_dropped(name) {
+                if is_hidden || dialog_closed {
+                    c.stats.hidden += 1;
+                } else {
+                    c.stats.skipped += 1;
                 }
-                c.start(&toks, i - 1);
+                continue;
             }
+            if html {
+                c.start(&t, n);
+                todo.push((n, true));
+            }
+        } else if kind != tree::DOCUMENT {
+            continue;
+        }
+        let mut child = tree::get(&t, n, tree::LAST);
+        while child != 0 {
+            todo.push((child, false));
+            child = tree::get(&t, child, tree::PREV);
         }
     }
     c.close_all();
@@ -1446,7 +1174,8 @@ pub fn convert(s: &[u8], base_in: &[u8]) -> Converted {
     }
     let links = c.urls.len();
     let urls = std::mem::replace(&mut c.urls, Vec::new());
-    Converted { page, tokens: toks.len(), links, stats: c.stats, text_end, urls }
+    let stats = std::mem::replace(&mut c.stats, Stats::default());
+    Converted { page, nodes: t.n.len() / 16, links, stats, text_end, urls }
 }
 
 /// A page as lector shows it: fetched, and turned into Markdown unless it is already text. Also the address it

@@ -9,6 +9,8 @@ use crate::zstd;
 use crate::http;
 use crate::modular::{below, from_be, to_be, Modulus};
 use crate::tls;
+use crate::tokenizer;
+use crate::tree;
 use crate::x509;
 use crate::signature::{self, Hash, Key, Scheme};
 use crate::sha512::{sha384, sha512};
@@ -386,8 +388,89 @@ pub fn run() -> bool {
     broken[n - 8] ^= 1;
     check("gzip refuses a wrong checksum", gzip::gunzip(&broken).is_err(), &mut p, &mut f);
 
+    check("HTML: every numeric character reference gives the UTF-8 of its code point (13.2.5.84)", references(), &mut p, &mut f);
+    keyboard(&mut p, &mut f);
+    address_bar(&mut p, &mut f);
     println!("{} passed, {} failed", p, f);
     f == 0
+}
+
+/// The X protocol's rules for a keysym (chapter 5), on a made-up map: Shift, Caps Lock, a key with one keysym, the
+/// keypad with Num Lock, and a second group behind Mode_switch.
+fn keyboard(p: &mut usize, f: &mut usize) {
+    use crate::keys;
+    let per = 4;
+    let mut syms = vec![0u32; (108 - 8 + 1) * per];
+    let mut set = |code: usize, list: &[u32]| {
+        let mut k = 0;
+        while k < list.len() {
+            syms[(code - 8) * per + k] = list[k];
+            k += 1;
+        }
+    };
+    set(38, &[0x61, 0x41]);
+    set(10, &[0x31, 0x21]);
+    set(24, &[0x71]);
+    set(90, &[0xff9e, 0xffb0]);
+    set(39, &[0x73, 0x53, 0x1ba, 0x1aa]);
+    set(66, &[0xffe5]);
+    set(77, &[0xff7f]);
+    set(108, &[0xff7e]);
+    // Shift, Lock, Control, Mod1 to Mod5, one key each: Lock has Caps_Lock, Mod2 Num_Lock, Mod5 Mode_switch.
+    let mods = [50u8, 66, 37, 64, 77, 0, 0, 108];
+    let m = keys::Keymap::new(8, per, syms, 1, &mods);
+    let (shift, lock, num, group) = (keys::SHIFT, keys::LOCK, 0x10u16, 0x80u16);
+    check("keys: a, Shift gives A, Caps Lock gives A", m.keysym(38, 0) == 0x61 && m.keysym(38, shift) == 0x41
+        && m.keysym(38, lock) == 0x41 && m.keysym(38, shift | lock) == 0x41, p, f);
+    check("keys: 1, Shift gives !, Caps Lock leaves 1", m.keysym(10, 0) == 0x31 && m.keysym(10, shift) == 0x21
+        && m.keysym(10, lock) == 0x31, p, f);
+    check("keys: a key with only q gives Q with Shift (the second keysym is the first's uppercase)",
+        m.keysym(24, 0) == 0x71 && m.keysym(24, shift) == 0x51, p, f);
+    check("keys: the keypad gives 0 with Num Lock, Insert without it or with Shift", m.keysym(90, num) == 0xffb0
+        && m.keysym(90, 0) == 0xff9e && m.keysym(90, num | shift) == 0xff9e, p, f);
+    check("keys: Mode_switch picks the second group (s, then the s with cedilla)", m.keysym(39, 0) == 0x73
+        && m.keysym(39, group) == 0x1ba && m.keysym(39, group | shift) == 0x1aa, p, f);
+    check("keys: characters of keysyms (Latin-1, Latin-2's a-breve, U+021B, the keypad, the euro; Return none)",
+        keys::char_of(0x61) == Some(0x61) && keys::char_of(0x1e3) == Some(0x103) && keys::char_of(0x100021b) == Some(0x21b)
+            && keys::char_of(0xffb5) == Some(0x35) && keys::char_of(0x20ac) == Some(0x20ac)
+            && keys::char_of(keys::RETURN).is_none(), p, f);
+}
+
+/// The address bar's editing: typing over the selected address, characters of several bytes, words, selections,
+/// and the fixing-up of a typed address.
+fn address_bar(p: &mut usize, f: &mut usize) {
+    use crate::field::{address_of, Field};
+    let mut a = Field::new(b"https://example.com/");
+    a.insert(b"ex");
+    check("address bar: typing replaces the address, selected when the bar gets the keyboard", a.text == b"ex" && a.caret == 2, p, f);
+    let mut b = Field::new("\u{103}b".as_bytes());
+    b.end(false);
+    b.backspace(false);
+    let one = b.text == "\u{103}".as_bytes();
+    b.backspace(false);
+    check("address bar: Backspace takes a whole character of two bytes", one && b.text.is_empty(), p, f);
+    let mut c = Field::new("https://ro.wikipedia.org/wiki/Bra\u{219}ov".as_bytes());
+    c.end(false);
+    c.backspace(true);
+    check("address bar: Ctrl + Backspace takes the last word", c.text == b"https://ro.wikipedia.org/wiki/", p, f);
+    let mut d = Field::new(b"abc");
+    d.end(false);
+    d.left(true, false);
+    d.left(true, false);
+    let selected = d.selection() == (1, 3);
+    d.insert(b"X");
+    check("address bar: Shift + Left selects, and typing replaces the selection", selected && d.text == b"aX", p, f);
+    let mut e = Field::new(b"abc");
+    e.left(false, false);
+    e.insert(b"a\nb\x07c");
+    check("address bar: Left puts the caret at the selection's start; a line end becomes a space, a bell goes",
+        e.text == b"a bcabc", p, f);
+    check("address bar: an address without a scheme gets https://, spaces at its ends go",
+        address_of(b"example.com") == Ok(b"https://example.com".to_vec())
+            && address_of(b" https://x.ro ") == Ok(b"https://x.ro".to_vec())
+            && address_of(b"HTTP://X.RO") == Ok(b"HTTP://X.RO".to_vec()), p, f);
+    check("address bar: words with a space, another scheme and nothing are refused",
+        address_of(b"two words").is_err() && address_of(b"ftp://x.ro").is_err() && address_of(b"  ").is_err(), p, f);
 }
 
 /// Runs signature test vectors, one per line: scheme (pkcs1, pss, p256, p384), hash (sha256, sha384, sha512), key, RSA
@@ -599,4 +682,270 @@ pub fn limbo(path: &str) -> bool {
         }
     }
     true
+}
+
+fn to_hex(b: &[u8]) -> String {
+    let mut s = String::new();
+    for x in b {
+        s.push_str(&format!("{:02x}", x));
+    }
+    s
+}
+
+/// Reads html5lib's tokenizer cases as tools/html5lib.py writes them (`id state last-start-tag input`, in hex) and
+/// prints the tokens that lector reads from each: `C:` characters, `S:name:self-closing:attributes`, `E:` end tag,
+/// `M:` comment, `P:target:data`, `D:name:public:system:quirks` (`~` for a missing one).
+pub fn tokens(path: &str) -> bool {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("cannot read {}: {}", path, e);
+            return false;
+        }
+    };
+    for line in text.lines() {
+        let f: Vec<&str> = line.split(' ').collect();
+        if f.len() != 4 {
+            continue;
+        }
+        let input = tokenizer::newlines(&hex(f[3]));
+        let mut t = tokenizer::new();
+        t.state = f[1].parse().unwrap_or(0);
+        t.last_start = hex(f[2]);
+        let mut out = String::from(f[0]);
+        // `next` is proved to end; this bound only keeps a wrong build from writing forever.
+        for _ in 0..input.len() * 4 + 16 {
+            let kind = tokenizer::next(&mut t, &input);
+            if !t.text.is_empty() {
+                out.push_str(" C:");
+                out.push_str(&to_hex(&t.text));
+            }
+            let has = |bit: u8, b: &[u8]| if t.flags & bit != 0 { to_hex(b) } else { String::from("~") };
+            if kind == tokenizer::START_TAG {
+                let mut attrs = Vec::new();
+                let mut j = 0;
+                while j + 2 < t.spans.len() {
+                    let (a, b, c) = (t.spans[j], t.spans[j + 1], t.spans[j + 2]);
+                    attrs.push(format!("{}={}", to_hex(&t.attrs[a..b]), to_hex(&t.attrs[b..c])));
+                    j += 3;
+                }
+                let closing = if t.flags & tokenizer::SELF_CLOSING != 0 { 1 } else { 0 };
+                out.push_str(&format!(" S:{}:{}:{}", to_hex(&t.name), closing, attrs.join(",")));
+            } else if kind == tokenizer::END_TAG {
+                out.push_str(&format!(" E:{}", to_hex(&t.name)));
+            } else if kind == tokenizer::COMMENT_TOKEN {
+                out.push_str(&format!(" M:{}", to_hex(&t.data)));
+            } else if kind == tokenizer::PI_TOKEN {
+                out.push_str(&format!(" P:{}:{}", to_hex(&t.name), to_hex(&t.data)));
+            } else if kind == tokenizer::DOCTYPE_TOKEN {
+                let quirks = if t.flags & tokenizer::FORCE_QUIRKS != 0 { 1 } else { 0 };
+                let (name, public, system) =
+                    (has(tokenizer::HAS_NAME, &t.name), has(tokenizer::HAS_PUBLIC, &t.data), has(tokenizer::HAS_SYSTEM, &t.system));
+                out.push_str(&format!(" D:{}:{}:{}:{}", name, public, system, quirks));
+            } else {
+                break;
+            }
+        }
+        println!("{}", out);
+    }
+    true
+}
+
+/// Tokenizes a saved page 50 times and prints its tokens and the speed, for BENCHMARK.md.
+pub fn tokenize(path: &str) {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            println!("cannot read {}: {}", path, e);
+            return;
+        }
+    };
+    let start = std::time::Instant::now();
+    let rounds = 50;
+    let mut count = 0;
+    for _ in 0..rounds {
+        let input = tokenizer::newlines(&bytes);
+        let mut t = tokenizer::new();
+        count = 0;
+        while tokenizer::next(&mut t, &input) != tokenizer::EOF_TOKEN {
+            count += 1;
+        }
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    println!("{} bytes, {} tokens, {:.1} MB/s", bytes.len(), count, (bytes.len() * rounds) as f64 / seconds / 1e6);
+}
+
+/// Times tree construction (with the tokenizer under it) on a saved page: 50 rounds, as `tokenize` does.
+pub fn parse(path: &str) {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            println!("cannot read {}: {}", path, e);
+            return;
+        }
+    };
+    let start = std::time::Instant::now();
+    let rounds = 50;
+    let mut nodes = 0;
+    for _ in 0..rounds {
+        let input = tokenizer::newlines(&bytes);
+        let t = tree::parse(&input);
+        nodes = t.n.len() / 16;
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    println!("{} bytes, {} nodes, {:.1} MB/s", bytes.len(), nodes, (bytes.len() * rounds) as f64 / seconds / 1e6);
+}
+
+/// Tokenizes `&#xHHHH;` for every code point and compares with the standard's answer: U+FFFD for 0, surrogates and
+/// past U+10FFFF, the table for 0x80 to 0x9F, else the code point itself in UTF-8 as Rust's `char` encodes it. The
+/// proof of tokenizer.rt shows that no byte overflows, not that the bytes are right; html5lib's tests have no code
+/// point between U+0800 and U+0FFF, so this check covers them all.
+fn references() -> bool {
+    let c1: [u32; 32] = [
+        0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D,
+        0x017D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A,
+        0x0153, 0x9D, 0x017E, 0x0178,
+    ];
+    let mut t = tokenizer::new();
+    for code in 0..0x110001u32 {
+        let want = if code == 0 || (code >= 0xD800 && code <= 0xDFFF) || code > 0x10FFFF {
+            0xFFFD
+        } else if code >= 0x80 && code <= 0x9F {
+            c1[(code - 0x80) as usize]
+        } else {
+            code
+        };
+        let mut bytes = [0u8; 4];
+        let want = char::from_u32(want).map(|c| c.encode_utf8(&mut bytes).as_bytes().to_vec()).unwrap_or_default();
+        let input = format!("&#x{:X};", code).into_bytes();
+        t.pos = 0;
+        t.state = tokenizer::DATA;
+        if tokenizer::next(&mut t, &input) != tokenizer::EOF_TOKEN || t.text != want {
+            println!("  &#x{:X}; gives {}, not {}", code, to_hex(&t.text), to_hex(&want));
+            return false;
+        }
+    }
+    true
+}
+
+/// Builds the tree of each case of a file written by tools/wpt_tree.py (lines `id scripting context input`, the
+/// context and input in hex, `-` for none) and prints it in the format of the WPT tree tests, after `#case id`.
+pub fn trees(path: &str) -> bool {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            println!("cannot read {}: {}", path, e);
+            return false;
+        }
+    };
+    let mut out = String::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.split(' ').collect();
+        if f.len() != 4 {
+            continue;
+        }
+        let scripting = f[1] == "1";
+        let context = if f[2] == "-" { Vec::new() } else { hex(f[2]) };
+        let input = if f[3] == "-" { Vec::new() } else { tokenizer::newlines(&hex(f[3])) };
+        let (ns, name) = if context.starts_with(b"svg ") {
+            (tree::SVG, context[4..].to_vec())
+        } else if context.starts_with(b"math ") {
+            (tree::MATHML, context[5..].to_vec())
+        } else {
+            (tree::HTML, context)
+        };
+        let t = tree::build(&input, scripting, &name, ns);
+        out.push_str("#case ");
+        out.push_str(f[0]);
+        out.push('\n');
+        let top = if t.root != 0 { t.root } else { 1 };
+        print_children(&t, top, 0, &mut out);
+    }
+    print!("{}", out);
+    true
+}
+
+fn bytes_of(t: &tree::Tree, a: u32, b: u32) -> String {
+    let (a, b) = (a as usize, b as usize);
+    if a <= b && b <= t.b.len() {
+        String::from_utf8_lossy(&t.b[a..b]).into_owned()
+    } else {
+        String::new()
+    }
+}
+
+fn print_children(t: &tree::Tree, parent: u32, depth: usize, out: &mut String) {
+    let mut c = tree::get(t, parent, tree::FIRST);
+    let mut fuel = t.n.len();
+    while c != 0 && fuel > 0 {
+        print_node(t, c, depth, out);
+        c = tree::get(t, c, tree::NEXT);
+        fuel -= 1;
+    }
+}
+
+fn print_line(depth: usize, text: &str, out: &mut String) {
+    out.push_str("| ");
+    for _ in 0..depth {
+        out.push_str("  ");
+    }
+    out.push_str(text);
+    out.push('\n');
+}
+
+fn print_node(t: &tree::Tree, i: u32, depth: usize, out: &mut String) {
+    let kind = tree::get(t, i, tree::KIND);
+    let data = bytes_of(t, tree::get(t, i, tree::START), tree::get(t, i, tree::END));
+    if kind == tree::TEXT {
+        print_line(depth, &format!("\"{}\"", data), out);
+    } else if kind == tree::COMMENT_NODE {
+        print_line(depth, &format!("<!-- {} -->", data), out);
+    } else if kind == tree::PI_NODE {
+        let rest = bytes_of(t, tree::get(t, i, tree::START2), tree::get(t, i, tree::END2));
+        print_line(depth, &format!("<?{} {}?>", data, rest), out);
+    } else if kind == tree::DOCTYPE_NODE {
+        let marks = tree::get(t, i, tree::MARKS);
+        if marks & (tree::HAS_PUBLIC | tree::HAS_SYSTEM) != 0 {
+            let public = bytes_of(t, tree::get(t, i, tree::START2), tree::get(t, i, tree::END2));
+            let system = bytes_of(t, tree::get(t, i, tree::START3), tree::get(t, i, tree::END3));
+            print_line(depth, &format!("<!DOCTYPE {} \"{}\" \"{}\">", data, public, system), out);
+        } else {
+            print_line(depth, &format!("<!DOCTYPE {}>", data), out);
+        }
+    } else if kind == tree::ELEMENT {
+        let ns = tree::get(t, i, tree::NS);
+        let prefix = if ns == tree::SVG { "svg " } else if ns == tree::MATHML { "math " } else { "" };
+        print_line(depth, &format!("<{}{}>", prefix, data), out);
+        let mut attrs: Vec<String> = Vec::new();
+        let first = tree::get(t, i, tree::START2) as usize;
+        let end = tree::get(t, i, tree::END2) as usize;
+        for r in first..end {
+            let w = r * 5;
+            if w + 5 > t.at.len() {
+                break;
+            }
+            let space = match t.at[w] {
+                1 => "xlink ",
+                2 => "xml ",
+                3 => "xmlns ",
+                _ => "",
+            };
+            let name = bytes_of(t, t.at[w + 1], t.at[w + 2]);
+            let value = bytes_of(t, t.at[w + 3], t.at[w + 4]);
+            attrs.push(format!("{}{}\u{0}{}", space, name, value));
+        }
+        attrs.sort();
+        for a in attrs {
+            let mut parts = a.splitn(2, '\u{0}');
+            let name = parts.next().unwrap_or("");
+            let value = parts.next().unwrap_or("");
+            print_line(depth + 1, &format!("{}=\"{}\"", name, value), out);
+        }
+        if ns == tree::HTML && tree::get(t, i, tree::CONTENT) != 0 {
+            print_line(depth + 1, "content", out);
+            print_children(t, tree::get(t, i, tree::CONTENT), depth + 2, out);
+        } else {
+            print_children(t, i, depth + 1, out);
+        }
+    }
 }

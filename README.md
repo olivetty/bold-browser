@@ -53,8 +53,11 @@ passes the other five on, the invisible sentence included.
   index aborts the program instead of running on. One such abort, on a record that arrived in two pieces, was the
   first bug that real sites found; it stopped the program instead of reading the wrong memory.
 - **Not proved yet:** that it never aborts, that it always ends, or anything about what the output means. The first
-  exception is zstd's four-stream Huffman loop (`src/huf4.rt`), in plain Rattle: it is proved to never abort and to
-  end, so it has no run-time check.
+  exceptions are in plain Rattle, proved to never abort and to end, so they have no run-time check: zstd's
+  four-stream Huffman loop (`src/huf4.rt`), the HTML tokenizer (`src/tokenizer.rt`, all 84 states of the
+  standard, which passes html5lib's 7,046 tokenizer runs) and the HTML tree (`src/tree.rt`, all 21 insertion modes,
+  which gives the expected tree in 1,967 of WPT's 1,973 cases; the 6 others run a script). Every page lector reads
+  goes through them: `html.rs` writes the Markdown from that tree.
   docs/SOUNDNESS.md says what the proof rests on, and how the rest is tested instead (test vectors, x509-limbo,
   fuzzing with libFuzzer and by processes, a constant-time check under Valgrind).
 - **Not caught:** text hidden by a CSS class or by an external style sheet (`class="visually-hidden"`), and pages that
@@ -122,27 +125,33 @@ Measured again the same night, now that lector asks for gzip, deflate, brotli an
 of it on Hacker News, anthropic.com, MDN and BBC News (WINS.md).
 
 ## Converting saved pages
-Conversion alone, no network. 2026-12-19, Intel Core Ultra 7 270K Plus, average of 20 runs, process start included. Pages saved from the sites that
-day (not in git: they belong to their sites).
+Conversion alone, no network: the page is parsed into the tree a browser would build, then written as Markdown.
+2026-12-19, after step 5 of docs/HTML.md, Intel Core Ultra 7 270K Plus, one core, average of 20 runs, process start
+included. Pages saved from the sites that day (not in git: they belong to their sites).
 
 | Page | lector, proved | lector, O3 unproved | html2text (C++) |
 |---|---|---|---|
-| Wikipedia "Romania", 1.8 MB | 10.9 ms | 7.8 ms | 35.7 ms |
-| MDN WebGPU, 217 KB | 2.0 ms | 1.5 ms | 5.0 ms |
-| Hacker News, 32 KB | 0.9 ms | 0.7 ms | 11.0 ms |
-| example.com, 0.6 KB (1000 runs) | 0.29 ms | | 0.85 ms |
+| Wikipedia "Romania", 1.8 MB | 9.0 ms | 9.0 ms | 31.8 ms |
+| MDN WebGPU, 217 KB | 1.6 ms | 1.6 ms | 4.2 ms |
+| Hacker News, 32 KB | 0.46 ms | 0.53 ms | 9.3 ms |
+| example.com, 0.6 KB (1000 runs) | 0.16 ms | 0.15 ms | 0.60 ms |
 
-Peak memory on Wikipedia: 6.2 MB (html2text: 17 MB). The proved and the O3 build give byte-identical output on all
-nine test pages. html2text writes plain text, not Markdown, so it is a reference for speed, not for the same job.
+Peak memory on Wikipedia: 10.6 MB (html2text: 16.8 MB). Before step 5, with its own tokenizer and no tree, lector
+took 6.1 ms and 7.0 MB on Wikipedia in the same run: the tree costs about 3 ms and 3.6 MB there, for the same text.
+The proved and the O3 build give byte-identical output on all nine test pages. html2text writes plain text, not
+Markdown, so it is a reference for speed, not for the same job.
 
 How we will measure quality, tokens, safety and speed against other tools for agents: [BENCHMARK.md](BENCHMARK.md).
 
 ## A window of its own (experiment)
 `lector --window URL` shows a page as an agent gets it, in a window with no toolkit and no browser engine. lector
 speaks the X11 protocol itself over the X server's Unix socket (`src/x11.rs`, no Xlib, XCB, GTK or Qt), reads the
-system's TrueType fonts itself (`src/font.rs`), lays out the Markdown (`src/text.rs`) and draws every letter. Scroll
-with the wheel or the keys, click a link to follow it, BackSpace to go back, F12 for a bar of measurements (frame
-time, the frames per second the work would allow, memory). None of this existed in Rattle, so
+system's TrueType fonts itself (`src/font.rs`), lays out the Markdown (`src/text.rs`) and draws every letter. A bar
+at the top has back, forward, reload and the address: click it or press Ctrl + L to type another, Enter to open it,
+Ctrl + V to paste (keys are read through the server's keyboard map, `src/keys.rs`). Scroll with the wheel or the
+keys, click a link to follow it, Alt + Left and Alt + Right (or BackSpace and the mouse's side buttons) to go back
+and forward, F5 to reload, F12 for a bar of measurements (frame time, the frames per second the work would allow,
+memory). None of this existed in Rattle, so
 each piece follows a published source, read first: [docs/WINDOW.md](docs/WINDOW.md) says which source settled what
 (the OpenType specification, Apple's TrueType manual, ttf-parser, the font-rs rasterizer, FreeType's notes on
 blending, the X11 protocol).
@@ -157,14 +166,19 @@ Measured on 2026-12-19, on GNOME with Wayland (XWayland, 2× scale, window 1152x
 | A full frame, drawn and sent | 15.9 ms |
 | A step of the wheel (144 px): the window copied onto itself, a strip drawn and sent | 0.74 ms on Wikipedia, 100 steps |
 | Following a link on MDN: fetch, convert, lay out, draw | 370 ms fetch, 0.6 ms layout, 3.9 ms drawing |
-| Back | 7.2 ms, at the same place on the page |
+| Back | 7.2 ms, at the same place on the page (16.2 ms on Wikipedia, 2026-12-20, `lector_fast`) |
+| Forward | 12.3 ms on Wikipedia (2026-12-20, `lector_fast`) |
+| An address typed and opened: example.com | 156 ms, fetch and convert (2026-12-20) |
 | Peak memory | 46 MB on Wikipedia, 31 MB on MDN |
 | Binary | 677 KB, static |
 
 The scroll and link timings come from `LECTOR_BENCH=N`, which scrolls the window by itself and, with
-`LECTOR_BENCH_CLICK=1`, follows the first link in view through the same hit test a click uses; no input is faked.
+`LECTOR_BENCH_CLICK=1`, follows the first link in view through the same hit test a click uses, goes back and forward;
+`LECTOR_BENCH_TYPE=TEXT` types TEXT into the address bar through the same calls as the keys and opens it. No input
+is faked.
 The Markdown of the eight saved pages is byte-identical to before. What it cannot do yet: kerning (Noto keeps it in
-`GPOS`), Chinese, Japanese and Korean (no TrueType font for them on this system), images, selecting and copying text.
+`GPOS`), Chinese, Japanese and Korean (no TrueType font for them on this system), images, selecting and copying text,
+copying the address, and letters typed with AltGr (XKB's third level).
 
 Native Wayland is not possible yet: Rattle's standard library cannot pass a file descriptor over a socket and has
 no `mmap`. The three calls into Linux that open the socket leave proof goals (that the socket's type is allowed

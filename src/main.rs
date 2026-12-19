@@ -20,13 +20,17 @@ mod kdf;
 mod chacha;
 mod der;
 mod ecdsa;
+mod field;
 mod font;
 mod http;
 mod gzip;
 mod html;
+mod html_tables;
 mod huf4;
 mod h2;
 mod hpack;
+mod keys;
+mod keysym_table;
 mod mcp;
 mod modular;
 mod p256;
@@ -37,6 +41,9 @@ mod sha512;
 mod signature;
 mod text;
 mod tls;
+mod tokenizer;
+mod tree;
+mod tree_tables;
 mod unix;
 mod window;
 mod x11;
@@ -97,7 +104,10 @@ fn fetch(address: &[u8], public_only: bool) -> Result<Fetched, String> {
 const USAGE: &str = "usage: lector [-v] URL                 fetch a page and print it as Markdown
        lector [-v] --stdin [URL] < page.html   convert a saved page (URL makes links absolute)
        lector --mcp [--allow-private]          serve the tool `read` to AI agents over MCP (stdin and stdout)
-       lector --selftest                       check the cryptography against published test vectors
+       lector --selftest                       check the cryptography and decoders against published test vectors
+       lector --tokenize PAGE.html             time the HTML tokenizer on a saved page
+       lector --parse PAGE.html                time HTML tree construction on a saved page
+       lector --tree CASES                     build the trees of tools/wpt_tree.py's cases and print them
        lector --window [URL]                   read pages in a window that lector draws itself (X11)
        lector --snapshot OUT.ppm [--stdin] [URL]   draw the page's first screen to a picture, with no window
        tools/dev.sh [URL]                      develop: one window that each new build takes over";
@@ -113,6 +123,14 @@ fn main() -> std::io::Result<()> {
     let mut fuzz: Vec<String> = Vec::new();
     let mut limbo: Option<String> = None;
     let mut want_limbo = false;
+    let mut tokens: Option<String> = None;
+    let mut want_tokens = false;
+    let mut tokenize: Option<String> = None;
+    let mut trees: Option<String> = None;
+    let mut parse: Option<String> = None;
+    let mut want_parse = false;
+    let mut want_trees = false;
+    let mut want_tokenize = false;
     let mut want_fuzz = false;
     let mut want_vectors = false;
     let mut hold: Option<String> = None;
@@ -134,6 +152,14 @@ fn main() -> std::io::Result<()> {
             selftest = true;
         } else if is(a, b"--limbo") {
             want_limbo = true;
+        } else if is(a, b"--tokens") {
+            want_tokens = true;
+        } else if is(a, b"--tokenize") {
+            want_tokenize = true;
+        } else if is(a, b"--tree") {
+            want_trees = true;
+        } else if is(a, b"--parse") {
+            want_parse = true;
         } else if is(a, b"--fuzz") {
             want_fuzz = true;
         } else if is(a, b"--signature-vectors") {
@@ -153,6 +179,14 @@ fn main() -> std::io::Result<()> {
             open_window = true;
         } else if want_limbo && limbo.is_none() {
             limbo = Some(arg);
+        } else if want_tokens && tokens.is_none() {
+            tokens = Some(arg);
+        } else if want_tokenize && tokenize.is_none() {
+            tokenize = Some(arg);
+        } else if want_trees && trees.is_none() {
+            trees = Some(arg);
+        } else if want_parse && parse.is_none() {
+            parse = Some(arg);
         } else if want_fuzz && fuzz.len() < 2 {
             fuzz.push(arg);
         } else if want_vectors && vectors.is_none() {
@@ -169,6 +203,26 @@ fn main() -> std::io::Result<()> {
         } else {
             address = arg.into_bytes();
         }
+    }
+    if let Some(path) = tokens {
+        if selftest::tokens(&path) {
+            return Ok(());
+        }
+        std::process::exit(1);
+    }
+    if let Some(path) = trees {
+        if selftest::trees(&path) {
+            return Ok(());
+        }
+        std::process::exit(1);
+    }
+    if let Some(path) = parse {
+        selftest::parse(&path);
+        return Ok(());
+    }
+    if let Some(path) = tokenize {
+        selftest::tokenize(&path);
+        return Ok(());
     }
     if let Some(path) = limbo {
         if selftest::limbo(&path) {
@@ -242,7 +296,7 @@ fn main() -> std::io::Result<()> {
 
     let convert_start = std::time::Instant::now();
     let converted = if plain_text {
-        Converted { page: input.clone(), tokens: 0, links: 0, stats: Stats::default(), text_end: input.len(), urls: Vec::new() }
+        Converted { page: input.clone(), nodes: 0, links: 0, stats: Stats::default(), text_end: input.len(), urls: Vec::new() }
     } else {
         convert(&input, &base)
     };
@@ -307,11 +361,11 @@ fn main() -> std::io::Result<()> {
             );
         }
         eprintln!(
-            "lector: converted {} bytes to {} in {:.1} ms; {} tokens, {} links; dropped {} comments, {} hidden elements, {} invisible characters, {} script/style/nav and similar",
+            "lector: converted {} bytes to {} in {:.1} ms; {} nodes, {} links; dropped {} comments, {} hidden elements, {} invisible characters, {} script/style/nav and similar",
             input.len(),
             converted.page.len(),
             convert_ms,
-            converted.tokens,
+            converted.nodes,
             converted.links,
             converted.stats.comments,
             converted.stats.hidden,
