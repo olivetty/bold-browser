@@ -5,6 +5,7 @@
 # Puts lector in this user's application menu, as the Desktop Entry spec says (docs/WINDOW.md, "An icon"):
 #   ~/.local/bin/lector                                   the proved build, bazel-bin/lector
 #   ~/.local/bin/lector-web                               the Human view through WebKit (tools/lector-web.py)
+#   ~/.local/bin/lector-chrome                            the Human view through Chrome (tools/lector-chrome.py)
 #   ~/.local/lib/lector/lector_web/                       its parts (tools/lector_web/)
 #   ~/.local/bin/lector-launch                            what the icon runs: lector-web, then lector
 #   ~/.local/share/applications/lector.desktop            the launcher: lector --window, and Develop (tools/dev.sh)
@@ -23,8 +24,9 @@ icon=$data/icons/hicolor/scalable/apps/lector.svg
 web=$HOME/.local/bin/lector-web
 launch=$HOME/.local/bin/lector-launch
 lib=$HOME/.local/lib/lector
+chrome=$HOME/.local/bin/lector-chrome
 if [ "${1:-}" = --remove ]; then
-    rm -f "$bin" "$web" "$launch" "$entry" "$icon"
+    rm -f "$bin" "$web" "$chrome" "$launch" "$entry" "$icon"
     rm -rf "$lib"
     command -v update-desktop-database > /dev/null && update-desktop-database "$data/applications" 2> /dev/null || true
     echo "lector: removed $bin, $web, $lib, $launch, $entry and $icon"
@@ -43,6 +45,7 @@ for part in tools/lector_web/*.py tools/lector_web/readability/*; do
     cp "$part" "$to.new" && mv "$to.new" "$to"
 done
 cp tools/lector-web.py "$web.new" && chmod 755 "$web.new" && mv "$web.new" "$web"
+cp tools/lector-chrome.py "$chrome.new" && chmod 755 "$chrome.new" && mv "$chrome.new" "$chrome"
 cp tools/lector-launch.sh "$launch.new" && chmod 755 "$launch.new" && mv "$launch.new" "$launch"
 cp data/lector.svg "$icon"
 sed -e "s|@BIN@|$bin|g" -e "s|@LAUNCH@|$launch|g" -e "s|@REPO@|$repo|g" data/lector.desktop > "$entry.new" && mv "$entry.new" "$entry"
