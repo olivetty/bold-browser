@@ -28,6 +28,7 @@ bazel-bin/lector --window https://en.wikipedia.org/wiki/Romania # read it in a w
 bazel-bin/lector --snapshot page.ppm https://example.com/       # the first screen as a picture, with no window
 tools/dev.sh https://example.com/                               # develop: each new build takes the same window over
 tools/install.sh                                                # put lector, its icon and its launcher in your menu
+tools/lector-launch.sh bazel-bin/lector --window                # the window with the hidden WebKit reader, as the icon does
 bazel-bin/lector --mcp                                          # a tool for agents, over MCP (see below)
 ```
 
@@ -157,7 +158,7 @@ Shift + T); a middle click or Ctrl + click opens a link in a tab behind, and pag
 button opens a menu for the link, the page, the tab or the address bar, with "Copy page as Markdown".
 
 It is one program with two sides. For a person: `lector` with no argument opens the window, and `tools/install.sh`
-puts it in the desktop's menu with its icon (`src/icon.rs`, `data/lector.svg`), so it starts like any program; it
+puts it in the desktop's menu with its icon (`data/icon/`, `src/icon.rs`), so it starts like any program; it
 keeps its tabs and the place in the page between runs (`~/.local/state/lector`). For an agent: `lector URL` and
 `lector --mcp`. The window shows both: a switch at its top right (or Ctrl + U) shows the page as a person reads it or
 the Markdown exactly as an agent gets it, with its size in tokens. F12 opens a debug panel, as Chrome's DevTools:
@@ -167,6 +168,15 @@ each build in the same window, because Rattle's library cannot start a program i
 each piece follows a published source, read first: [docs/WINDOW.md](docs/WINDOW.md) says which source settled what
 (the OpenType specification, Apple's TrueType manual, ttf-parser, the font-rs rasterizer, FreeType's notes on
 blending, the X11 protocol).
+
+The Human view is a reader, as an e-book reader shows a page: its text from top to bottom, with its links, drawn by
+lector itself. lector fetches the page and shows it at once; when `tools/lector-web.py` runs (Python, GTK 3 and
+WebKitGTK, which GNOME already has; lector's icon starts it), WebKit then loads the same page in a view that is never
+on screen, runs its scripts, and Mozilla's Readability (Firefox's reader view) takes the article out of it; lector
+turns that into its Markdown and shows it in place of its own fetch. Pages built by JavaScript are read that way.
+WebKit runs in the helper's own process: lector's window, network and Markdown stay proved, and without the helper
+the window shows lector's own fetch. `LECTOR_WEB_SHOW=1` puts WebKit's own view in the window instead, as before.
+[docs/WEBKIT.md](docs/WEBKIT.md) has the sources, the design and the measurements.
 
 Measured on 2026-12-19, on GNOME with Wayland (XWayland, 2× scale, window 1152x2448), proved build:
 
@@ -193,7 +203,8 @@ The scroll and link timings come from `LECTOR_BENCH=N`, which scrolls the window
 `LECTOR_BENCH_TABS=LIST` opens every address of LIST in a tab at once and brings each to the front;
 `LECTOR_BENCH_MENU=1` opens the menu on a link and takes "Open link in new tab"; `LECTOR_BENCH_PASTE=1` copies and
 pastes through the server with a selection of lector's own; `LECTOR_BENCH_AGENT=1` shows the agent's view and back;
-`LECTOR_BENCH_PANEL=1` opens the debug panel at each section. No input is faked, and a bench keeps no session unless
+`LECTOR_BENCH_PANEL=1` opens the debug panel at each section; `LECTOR_BENCH_WEB=LIST`, with lector-web running, opens
+each address of LIST in WebKit's Human view and compares the Agent view's Markdown with lector's own fetch. No input is faked, and a bench keeps no session unless
 `LECTOR_STATE` names a folder.
 The Markdown of the eight saved pages is byte-identical to before. What it cannot do yet: kerning (Noto keeps it in
 `GPOS`), Chinese, Japanese and Korean (no TrueType font for them on this system), images, selecting and copying text
@@ -221,7 +232,9 @@ the note naming the next part). [docs/MCP.md](docs/MCP.md) has the sources, the 
    (docs/CERTS.md).
 2. ~~Ask for gzip and decompress it with Rattle's verified zlib.~~ Done (docs/CHROME.md).
 3. ~~Look like Chrome down to TLS and HTTP/2, with brotli and zstd.~~ Done (docs/CHROME.md).
-4. A JavaScript parser and interpreter, for the pages that build their text with scripts (docs/VISION.md).
+4. A JavaScript parser and interpreter, for the pages that build their text with scripts (docs/VISION.md). Under way
+   (docs/JS.md): the parser and the regular-expression engine are in `src/js`, ported from Lumen and checked against Node
+   and test262; nothing runs a script yet.
 5. Compare with other tools for agents (Jina Reader, the fetch server, headless Chrome), as BENCHMARK.md says.
 6. Contracts: never aborts, always ends, and no character that the input hides reaches the output.
 

@@ -129,6 +129,8 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>, m
         loader,
         blank: false,
         menu: None,
+        web: Web::none(),
+        control: Controlled::none(),
         paste_go: false,
         loads_log: Vec::new(),
         net: Vec::new(),
@@ -167,6 +169,8 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>, m
         b.say(format!("session: {} tabs came back from {}", back, dir));
         eprintln!("lector: {} tabs came back from {}", back, dir);
     }
+    b.web_start()?;
+    b.control_start();
     b.show_title()?;
     if b.dev.is_some() {
         b.tick()?;
@@ -186,10 +190,17 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>, m
         if !first {
             let wake = b.loader.wake;
             let (ready, woken) = b.c.wait_either(wake, 250);
+            if woken && b.take_web()? {
+                target = b.scroll;
+            }
             if woken && b.take_loads()? {
                 target = b.scroll;
                 damage = None;
             }
+            if woken && b.take_control()? {
+                target = b.scroll;
+            }
+            b.control_tick();
             if !ready {
                 if !woken {
                     b.tick()?;
@@ -204,7 +215,8 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>, m
         let mut moved = false;
         let mut agent_to: Option<bool> = None;
         if !first || b.c.has_pending() {
-            match b.c.next_event()? {
+            let event = b.c.next_event()?;
+            match b.web_filter(event)? {
                 Event::Expose(_, y, _, h, _) => {
                     let (a, z) = (y, y + h);
                     damage = Some(match damage {
@@ -454,6 +466,7 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>, m
                 _ => {}
             }
         }
+        b.web_place()?;
         if let Some(address) = go {
             b.open(address)?;
             damage = None;
@@ -547,6 +560,7 @@ pub fn run(address: Vec<u8>, preloaded: Option<Vec<u8>>, into: Option<String>, m
         }
     }
 
+    b.control_end();
     if quit_destroys {
         // Escape or Q ends the development session too: the holder sees its window go and stops.
         let w = b.window;

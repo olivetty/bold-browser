@@ -48,6 +48,7 @@ mod address;
 mod agent;
 mod bench;
 mod clipboard;
+mod control;
 mod debug;
 mod events;
 mod loading;
@@ -55,12 +56,16 @@ mod menu;
 mod session;
 mod tabs;
 mod view;
+mod web;
+mod web_bench;
 
 use bench::*;
+use control::Controlled;
 use debug::*;
 use menu::*;
 use session::*;
 use tabs::*;
+use web::Web;
 pub use events::run;
 pub use tabs::read_list;
 
@@ -262,6 +267,10 @@ struct Browser {
     /// The tab in front has not loaded yet: it shows a placeholder, which goes into no history.
     blank: bool,
     menu: Option<Menu>,
+    /// lector-web's view of the page, when the helper runs (web.rs).
+    web: Web,
+    /// The socket through which an agent drives this window, and its requests waiting (control.rs).
+    control: Controlled,
     /// "Paste and go": open what comes from the clipboard.
     paste_go: bool,
     /// Each page that came: how long it took, whether it failed, the address, why (for the bench).

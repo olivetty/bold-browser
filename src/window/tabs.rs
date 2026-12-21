@@ -20,6 +20,12 @@ pub(crate) struct Tab {
     pub(crate) asked: Vec<u8>,
     pub(crate) reloading: bool,
     pub(crate) failed: bool,
+    /// The tab's number for lector-web (0 before it has one), and the address of the page whose HTML it gave last.
+    pub(crate) web: u64,
+    pub(crate) web_uri: Vec<u8>,
+    /// The address the helper was asked to read (lector's reader), and whether the load under way is its page.
+    pub(crate) read: Vec<u8>,
+    pub(crate) web_job: bool,
 }
 
 impl Tab {
@@ -35,6 +41,10 @@ impl Tab {
             asked: Vec::new(),
             reloading: false,
             failed: false,
+            web: 0,
+            web_uri: Vec::new(),
+            read: Vec::new(),
+            web_job: false,
         }
     }
 }
@@ -263,6 +273,7 @@ impl Browser {
 
     /// Keeps a closed tab for Ctrl + Shift + T, at most 25 of them.
     pub(crate) fn keep_closed(&mut self, t: Tab) {
+        self.web_close(t.web);
         self.closed.push(t);
         if self.closed.len() > 25 {
             self.closed.remove(0);

@@ -353,6 +353,7 @@ impl Browser {
         self.full_frames += 1;
         self.full_ms += self.last_full_ms;
         self.shown += 1;
+        self.web_place()?;
         self.draw_bar()
     }
 
@@ -487,6 +488,9 @@ impl Browser {
     }
 
     pub(crate) fn back(&mut self) -> Result<(), String> {
+        if self.web_shows() {
+            return self.web_command(b"back");
+        }
         let visit = match self.history.pop() {
             Some(v) => v,
             None => return Ok(()),
@@ -497,6 +501,9 @@ impl Browser {
     }
 
     pub(crate) fn go_forward(&mut self) -> Result<(), String> {
+        if self.web_shows() {
+            return self.web_command(b"forward");
+        }
         let visit = match self.forward.pop() {
             Some(v) => v,
             None => return Ok(()),

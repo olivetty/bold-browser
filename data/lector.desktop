@@ -4,7 +4,7 @@ Version=1.5
 Name=lector
 GenericName=Web reader
 Comment=Read web pages as Markdown: in a window for people, over MCP for AI agents
-Exec=@BIN@ --window %u
+Exec=@LAUNCH@ @BIN@ --window %u
 TryExec=@BIN@
 Icon=lector
 Terminal=false
@@ -16,4 +16,4 @@ Actions=develop;
 
 [Desktop Action develop]
 Name=Develop: rebuild on each save
-Exec=@REPO@/tools/dev.sh
+Exec=@LAUNCH@ @REPO@/tools/dev.sh

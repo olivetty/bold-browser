@@ -84,8 +84,15 @@ impl Menu {
 
 impl Browser {
     /// The link under (x, y) in the page, if there is one.
-    pub(crate) fn link_under(&self, x: i32, y: i32) -> Option<Vec<u8>> {
+    pub(crate) fn link_under(&mut self, x: i32, y: i32) -> Option<Vec<u8>> {
         let top = self.top() as i32;
+        if self.web_over_page() {
+            // WebKit's view is over the page: lector's own page under it is hidden, and its links are not where the
+            // person sees them. A click that came here missed WebKit's window.
+            eprintln!("lector: a click at {}, {} came to the window, under WebKit's view; no link of lector's own page is followed", x, y);
+            self.say(format!("a click at {}, {} under WebKit's view; ignored", x, y));
+            return None;
+        }
         let inside = y >= top && ((y - top) as usize) < self.view();
         let n = if inside { self.page.link_at(x, y - top + self.scroll) } else { 0 };
         if n > 0 && n <= self.page.urls.len() && !self.page.urls[n - 1].is_empty() {

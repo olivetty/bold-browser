@@ -19,7 +19,8 @@ pub struct Done {
 }
 
 struct Shared {
-    queue: Vec<(u64, Vec<u8>)>,
+    /// Each job's number, its address, and the HTML to convert if a browser already has the page (lector-web).
+    queue: Vec<(u64, Vec<u8>, Option<Vec<u8>>)>,
     done: Vec<Done>,
     working: usize,
 }
@@ -50,12 +51,21 @@ impl Loader {
 
     /// Asks for a page: its job's number, which comes back in `Done`.
     pub fn load(&mut self, address: Vec<u8>) -> u64 {
+        self.queue_job(address, None)
+    }
+
+    /// Asks for a page that lector-web already has, to convert its HTML as a fetched page is: its job's number.
+    pub fn convert(&mut self, address: Vec<u8>, html: Vec<u8>) -> u64 {
+        self.queue_job(address, Some(html))
+    }
+
+    fn queue_job(&mut self, address: Vec<u8>, html: Option<Vec<u8>>) -> u64 {
         let job = self.next;
         self.next += 1;
         self.outstanding += 1;
         let start = {
             let mut s = self.shared.lock().unwrap();
-            s.queue.push((job, address));
+            s.queue.push((job, address, html));
             if s.working < self.limit {
                 s.working += 1;
                 true
@@ -109,12 +119,15 @@ fn work(shared: Arc<Mutex<Shared>>, wake: u32) {
                 Some(s.queue.remove(0))
             }
         };
-        let (number, address) = match job {
+        let (number, address, html) = match job {
             Some(j) => j,
             None => return,
         };
         let t = Instant::now();
-        let result = crate::load(&address);
+        let result = match html {
+            Some(h) => crate::from_html(&h, &address),
+            None => crate::load(&address),
+        };
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         shared.lock().unwrap().done.push(Done { job: number, asked: address, result, ms });
         unix::bump(wake);

@@ -13,11 +13,20 @@ impl Browser {
             t.extend_from_slice(&address);
             return self.title(&t);
         }
+        if self.web_shows() {
+            return self.web_go(address);
+        }
         self.start_load(address, false)
     }
 
     /// Loads the page in front again; when it comes, the place on it stays and the history is as it was.
     pub(crate) fn reload(&mut self) -> Result<(), String> {
+        if self.web_shows() {
+            return self.web_command(b"reload");
+        }
+        // The reader reads the page again too.
+        let k = self.current;
+        self.tabs[k].read.clear();
         if self.address.is_empty() {
             return Ok(());
         }
@@ -31,6 +40,7 @@ impl Browser {
         self.tabs[k].loading = job;
         self.tabs[k].asked = address;
         self.tabs[k].reloading = reloading;
+        self.tabs[k].web_job = false;
         self.tabs[k].failed = false;
         self.field = None;
         self.notice.clear();
@@ -40,6 +50,9 @@ impl Browser {
 
     /// Stops the load of the tab in front: what comes later is passed over.
     pub(crate) fn stop(&mut self) -> Result<(), String> {
+        if self.web.link.is_some() {
+            self.web_command(b"stop")?;
+        }
         let k = self.current;
         self.tabs[k].loading = 0;
         self.forget_loads();
@@ -119,7 +132,26 @@ impl Browser {
             Err(e) => (format!("# Cannot open this page\n\n{}\n", e).into_bytes(), d.asked),
         };
         let reload = self.tabs[k].reloading;
+        // The reader's page (web.rs, web_read) takes the place of lector's own only if it has at least half as much:
+        // a page that refused WebKit, or that asks it to sign in or to accept cookies, has less (measured on 50
+        // pages: ebay.com 165 characters against 8,407, nih.gov 213 against 5,914), and lector's own stays.
+        if self.tabs[k].web_job && reload && !failed {
+            let shown = if k == self.current { self.page.source().len() } else { self.tabs[k].source.len() };
+            if source.len() < shown / 2 {
+                self.say(format!(
+                    "{}: the reader's page has {} bytes of Markdown, lector's own {}: lector's own stays",
+                    String::from_utf8_lossy(&at),
+                    source.len(),
+                    shown
+                ));
+                self.tabs[k].loading = 0;
+                self.tabs[k].web_job = false;
+                self.tabs[k].reloading = false;
+                return Ok(false);
+            }
+        }
         self.tabs[k].loading = 0;
+        self.tabs[k].web_job = false;
         self.tabs[k].reloading = false;
         self.tabs[k].failed = failed;
         // A page that failed is named by its host, as Chrome's tab does.

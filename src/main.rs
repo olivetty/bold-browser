@@ -18,6 +18,7 @@ mod brotli;
 mod gcm;
 mod kdf;
 mod chacha;
+mod control;
 mod der;
 mod ecdsa;
 mod field;
@@ -28,6 +29,7 @@ mod html;
 mod html_tables;
 mod huf4;
 mod icon;
+mod icon_data;
 mod h2;
 mod hpack;
 mod keys;
@@ -47,6 +49,7 @@ mod tokenizer;
 mod tree;
 mod tree_tables;
 mod unix;
+mod web;
 mod window;
 mod x11;
 mod x25519;
@@ -56,20 +59,32 @@ mod zstd;
 use html::{convert, is, push_num, starts_ci, Converted, Stats};
 fn load(address: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
     let p = fetch(address, false)?;
-    let mut page = p.text;
-    if !p.urls.is_empty() {
+    Ok((with_links(p.text, &p.urls), p.url))
+}
+
+/// A page that a browser already holds (lector-web gives its HTML after its scripts ran), as `load` gives one.
+fn from_html(html: &[u8], address: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let mut c = convert(html, address);
+    c.page.truncate(c.text_end);
+    Ok((with_links(c.page, &c.urls), address.to_vec()))
+}
+
+/// The Markdown followed by its numbered links.
+fn with_links(text: Vec<u8>, urls: &[Vec<u8>]) -> Vec<u8> {
+    let mut page = text;
+    if !urls.is_empty() {
         page.push(b'\n');
         let mut k = 0;
-        while k < p.urls.len() {
+        while k < urls.len() {
             page.push(b'[');
             push_num(&mut page, k + 1);
             page.extend_from_slice(b"]: ");
-            page.extend_from_slice(&p.urls[k]);
+            page.extend_from_slice(&urls[k]);
             page.push(b'\n');
             k += 1;
         }
     }
-    Ok((page, p.url))
+    page
 }
 
 /// A page as an agent gets it: the header and the text, apart from the numbered links they point to.
@@ -107,6 +122,7 @@ const USAGE: &str = "usage: lector                          with a display, the 
        lector [-v] URL                 fetch a page and print it as Markdown
        lector [-v] --stdin [URL] < page.html   convert a saved page (URL makes links absolute)
        lector --mcp [--allow-private]          serve the tool `read` to AI agents over MCP (stdin and stdout)
+       lector --mcp --window-tools             also the window_ tools: an agent drives lector's open windows
        lector --selftest                       check the cryptography and decoders against published test vectors
        lector --tokenize PAGE.html             time the HTML tokenizer on a saved page
        lector --parse PAGE.html                time HTML tree construction on a saved page
@@ -145,6 +161,7 @@ fn main() -> std::io::Result<()> {
     let mut want_tabs = false;
     let mut mcp = false;
     let mut allow_private = false;
+    let mut window_tools = false;
     let mut address = Vec::new();
     let mut args = std::env::args();
     // With no argument and a display, lector is the window, as its launcher starts it (data/lector.desktop).
@@ -180,6 +197,8 @@ fn main() -> std::io::Result<()> {
             mcp = true;
         } else if is(a, b"--allow-private") {
             allow_private = true;
+        } else if is(a, b"--window-tools") {
+            window_tools = true;
         } else if is(a, b"--hold") {
             want_hold = true;
         } else if is(a, b"--into") {
@@ -262,7 +281,7 @@ fn main() -> std::io::Result<()> {
         std::process::exit(1);
     }
     if mcp {
-        return mcp::serve(!allow_private);
+        return mcp::serve(!allow_private, window_tools);
     }
     if let Some(dir) = hold {
         if let Err(e) = window::hold(&dir) {

@@ -105,6 +105,7 @@ pub fn run() -> bool {
     let mut f = 0;
     println!("lector --selftest");
 
+    check("window icon: the table holds each size once (16, 24, 32, 48, 64, 128), from tools/icon.py", crate::icon::table_is_whole(), &mut p, &mut f);
     check("SHA-256 \"abc\" (FIPS 180-4)", same(&sha256(b"abc"), &hex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")), &mut p, &mut f);
     check("SHA-384 \"abc\" (FIPS 180-4)", same(&sha384(b"abc"), &hex("cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7")), &mut p, &mut f);
     check("SHA-512 \"abc\" (FIPS 180-4)", same(&sha512(b"abc"), &hex("ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")), &mut p, &mut f);
