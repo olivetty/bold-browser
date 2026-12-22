@@ -1,0 +1,158 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>lector</title>
+<style>
+  :root { color-scheme: light dark; --strip: light-dark(#dfe3ea, #1b1d22); --bar: light-dark(#fff, #2a2d34); --text: light-dark(#1c2230, #e8eaf0); --dim: light-dark(#5d6577, #9aa1b2); --field: light-dark(#eef0f5, #1d2026); --hover: light-dark(#0000000f, #ffffff17); --accent: light-dark(#2563d9, #7aa7ff); }
+  * { box-sizing: border-box; margin: 0; }
+  body { overflow: hidden; background: var(--strip); color: var(--text); font: 13px system-ui, sans-serif; user-select: none; }
+  button { border: 0; padding: 0; background: none; color: inherit; font: inherit; border-radius: 8px; cursor: default; }
+  button:hover { background: var(--hover); }
+  button:disabled { opacity: .3; background: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  svg { width: 16px; height: 16px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  #strip { display: flex; align-items: end; height: 40px; padding: 6px 0 0 8px; -webkit-app-region: drag; }
+  #tabs { display: flex; min-width: 0; overflow: hidden; }
+  #tabs > *, #strip button { -webkit-app-region: no-drag; }
+  #window { display: flex; flex: none; margin-left: auto; padding: 0 6px 6px 40px; }
+  #window button { width: 34px; height: 28px; }
+  #window svg { width: 12px; height: 12px; stroke-width: 1.4; }
+  #window [data-do=quit]:hover { background: #d9363e; color: #fff; }
+  .tab { display: flex; align-items: center; gap: 8px; flex: 0 1 220px; width: 220px; min-width: 36px; height: 34px; padding: 0 6px 0 11px; border-radius: 9px 9px 0 0; color: var(--dim); overflow: hidden; }
+  .tab:hover { background: var(--hover); }
+  .tab.front { background: var(--bar); color: var(--text); min-width: 120px; }
+  .tab img, .tab .dot { flex: none; width: 16px; height: 16px; }
+  .tab .dot { border-radius: 50%; border: 2px solid var(--dim); opacity: .45; }
+  .tab.asleep img { opacity: .55; }
+  .tab.loading .dot { border-color: var(--accent); border-right-color: transparent; opacity: 1; animation: turn .8s linear infinite; }
+  .tab .name { flex: 1; overflow: hidden; white-space: nowrap; mask: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
+  .tab .close { flex: none; width: 22px; height: 22px; border-radius: 50%; }
+  .tab .close svg { width: 10px; height: 10px; }
+  .tab:not(.front):not(:hover) .close { display: none; }
+  .tab .robot { flex: none; width: 14px; height: 14px; margin: 0; color: var(--accent); }
+  .tab.busy .robot { animation: beat .7s ease-in-out infinite alternate; }
+  .tab.busy { box-shadow: inset 0 2px var(--accent); }
+  @keyframes beat { to { opacity: .25; } }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  #new { flex: none; width: 30px; height: 30px; margin: 0 4px 2px; }
+
+  #row { display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px; background: var(--bar); }
+  #row > button { flex: none; min-width: 34px; height: 32px; }
+  #field { position: relative; flex: 1; min-width: 80px; margin: 0 4px; }
+  input { width: 100%; height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--field); color: var(--text); font: 14px system-ui, sans-serif; outline: none; text-overflow: ellipsis; user-select: text; }
+  input:focus { box-shadow: 0 0 0 2px var(--accent); }
+  #said { position: absolute; right: 6px; top: 5px; max-width: 60%; padding: 3px 10px; border-radius: 11px; background: var(--bar); color: var(--dim); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+  #said:empty { display: none; }
+  #find { display: none; align-items: center; gap: 2px; width: 260px; }
+  #find.open { display: flex; }
+  #find button { flex: none; width: 28px; height: 28px; }
+  #count { flex: none; min-width: 44px; text-align: center; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .on { color: var(--accent); }
+  #stats { display: none; align-items: center; gap: 22px; height: 32px; padding: 0 8px 4px 16px; background: var(--bar); color: var(--dim); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #stats.open { display: flex; }
+  #stats b { color: var(--text); font-weight: 600; }
+  #stats button { margin-left: auto; padding: 0 10px; height: 24px; }
+  #reader { padding: 0 11px; border: 1px solid light-dark(#0002, #fff2); border-radius: 16px; }
+  #reader.on { background: var(--accent); color: var(--bar); border-color: transparent; }
+</style>
+<div id="strip"><div id="tabs" role="tablist"></div><button id="new" title="New tab (Ctrl+T)"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+  <div id="window"><button data-do="minimize" title="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><button data-do="maximize" title="Maximize"><svg viewBox="0 0 12 12"><path id="square" d="M2 2h8v8H2z"/></svg></button><button data-do="quit" title="Close the window"><svg viewBox="0 0 12 12"><path d="m2 2 8 8M10 2l-8 8"/></svg></button></div></div>
+<div id="row">
+  <button data-do="back" title="Back (Alt+Left)"><svg viewBox="0 0 16 16"><path d="M13 8H3M7.5 3.5 3 8l4.5 4.5"/></svg></button>
+  <button data-do="forward" title="Forward (Alt+Right)"><svg viewBox="0 0 16 16"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></button>
+  <button id="reload" title="Reload (F5)"><svg viewBox="0 0 16 16"><path id="arrow" d="M13 3.500v3.200H9.800M12.8 6.500A5.2 5.2 0 1 0 13.2 9"/></svg></button>
+  <div id="field"><input id="address" aria-label="Address" placeholder="Search or type an address" spellcheck="false" autocomplete="off"><span id="said" role="status"></span></div>
+  <div id="find"><input id="word" aria-label="Find in page" placeholder="Find" spellcheck="false"><span id="count"></span>
+    <button id="up" title="Previous"><svg viewBox="0 0 16 16"><path d="m4 10 4-4 4 4"/></svg></button><button id="down" title="Next"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button><button id="done" title="Close (Esc)"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
+  <button id="gauge" data-do="stats" title="Measurements (F12)"><svg viewBox="0 0 16 16"><path d="M3 13V9M8 13V3M13 13V6.500"/></svg></button>
+  <button id="shields" data-do="shields"><svg viewBox="0 0 16 16"><path d="M8 1.8 13.2 3.600v4.200c0 3.1-2.2 5.4-5.2 6.4-3-1-5.2-3.3-5.2-6.400V3.600z"/></svg></button>
+  <button id="share" data-do="share"><svg viewBox="0 0 16 16"><rect x="3" y="5.5" width="10" height="7.5" rx="2"/><path d="M8 5.500V2.800M6 9v.8M10 9v.8"/></svg></button>
+  <button id="reader" data-do="reader" title="Show the page as an agent reads it (Ctrl+U)">Agent</button>
+</div>
+<div id="stats"><span title="All of lector: the window, the pages and what serves them, without the code read from disk">Memory <b id="memory"></b></span><span title="Of one core: 100% is one core in full">Processor <b id="processor"></b></span><span>Tabs <b id="awake"></b></span><span title="Until the page had loaded whole">Page loaded in <b id="took"></b></span><span title="Requests of ads and trackers: on this page, and since lector started">Blocked <b id="blocked"></b></span><span>Agents <b id="agents"></b></span><button data-do="tools" title="Chromium's own tools for this page (Ctrl+Shift+I)">DevTools</button></div>
+<script>
+  const $ = id => document.getElementById(id);
+  // The console is our line to lector: it listens to no other page's.
+  const ask = (what, more) => console.log(JSON.stringify({ do: what, ...more }));
+  let state = { tabs: [], front: 0 }, quiet, typing = false;
+
+  function draw(next) {
+    const before = state.tabs[state.front];
+    state = next;
+    const front = state.tabs[state.front];
+    $('tabs').replaceChildren(...state.tabs.map((t, i) => {
+      const tab = document.createElement('div');
+      tab.className = `tab${i === state.front ? ' front' : ''}${t.loading ? ' loading' : ''}${t.awake ? '' : ' asleep'}${t.busy ? ' busy' : ''}`;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', i === state.front);
+      tab.title = t.title + (t.awake ? '' : ' (asleep)');
+      tab.draggable = true;
+      const mark = document.createElement(t.icon && !t.loading ? 'img' : 'span');
+      if (t.icon && !t.loading) { mark.src = t.icon; mark.draggable = false; mark.referrerPolicy = 'no-referrer'; mark.onerror = () => { const dot = document.createElement('span'); dot.className = 'dot'; mark.replaceWith(dot); }; } else mark.className = 'dot';
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = t.title || 'New tab';
+      const close = document.createElement('button');
+      close.className = 'close';
+      close.title = 'Close (Ctrl+W)';
+      close.innerHTML = '<svg viewBox="0 0 10 10"><path d="m1 1 8 8M9 1 1 9"/></svg>';
+      close.onmousedown = e => e.stopPropagation();
+      close.onclick = () => ask('close', { id: t.id });
+      tab.onmousedown = e => { if (e.button === 0 && i !== state.front) ask('show', { id: t.id }); if (e.button === 1) { e.preventDefault(); ask('close', { id: t.id }); } };
+      tab.ondragstart = e => e.dataTransfer.setData('text/lector-tab', t.id);
+      tab.ondragover = e => e.preventDefault();
+      tab.ondrop = e => { const id = +e.dataTransfer.getData('text/lector-tab'); if (id) ask('drag', { id, to: i }); };
+      tab.append(mark, name);
+      if (t.shared) { const robot = $('share').firstElementChild.cloneNode(true); robot.setAttribute('class', 'robot'); tab.append(robot); }
+      tab.append(close);
+      return tab;
+    }));
+    if (before?.id !== front?.id) $('tabs').children[state.front]?.scrollIntoView({ inline: 'nearest' });
+    if (!typing || before?.id !== front?.id) { typing = false; $('address').value = front?.url || ''; }
+    document.querySelector('[data-do=back]').disabled = !front?.back;
+    document.querySelector('[data-do=forward]').disabled = !front?.forward;
+    $('arrow').setAttribute('d', front?.loading ? 'm4 4 8 8M12 4l-8 8' : 'M13 3.500v3.200H9.800M12.8 6.500A5.2 5.2 0 1 0 13.2 9');
+    $('reload').title = front?.loading ? 'Stop (Esc)' : 'Reload (F5)';
+    for (const [id, on] of [['reader', front?.reader], ['share', front?.shared], ['shields', state.shields]]) { $(id).classList.toggle('on', !!on); $(id).setAttribute('aria-pressed', !!on); $(id).disabled = !front?.url; }
+    $('stats').classList.toggle('open', state.stats);
+    $('gauge').classList.toggle('on', state.stats);
+    $('share').disabled ||= !!front?.reader;
+    $('share').title = front?.shared ? `Agents can use this tab: click to stop${front.used ? `. The last one ${front.used}` : ''}` : 'Let agents use this tab, signed in as you';
+    $('shields').title = state.shields ? `Ads and trackers are blocked on ${state.site}: click to allow` : `Ads and trackers are allowed on ${state.site}: click to block`;
+  }
+  function say(text) {
+    $('said').textContent = text;
+    clearTimeout(quiet);
+    if (text && !/^https?:/.test(text)) quiet = setTimeout(() => $('said').textContent = '', 5000);
+  }
+  function stats(s) {
+    const shown = {
+      memory: s.memory < 1000 ? `${s.memory} MB` : `${(s.memory / 1024).toFixed(1)} GB`, processor: `${Math.round(s.processor)}% of a core`, awake: `${s.awake} awake, ${s.asleep} asleep`,
+      took: s.took == null ? '–' : s.took < 1 ? `${Math.round(s.took * 1000)} ms` : `${s.took.toFixed(1)} s`, blocked: `${s.here} here, ${s.blocked} in all`, agents: s.agents,
+    };
+    for (const id in shown) $(id).textContent = shown[id];
+  }
+  function typeAddress() { $('address').focus(); $('address').select(); }
+  function openFind() { $('find').classList.add('open'); $('word').focus(); $('word').select(); }
+  function closeFind() { if ($('find').classList.contains('open')) { $('find').classList.remove('open'); $('count').textContent = ''; ask('find', { text: '' }); ask('page'); } }
+  function found([at, all]) { $('count').textContent = `${at}/${all}`; }
+
+  document.querySelectorAll('[data-do]').forEach(b => b.onclick = () => ask(b.dataset.do));
+  $('tabs').onwheel = e => { $('tabs').scrollLeft += e.deltaX + e.deltaY; };
+  $('new').onclick = () => ask('new');
+  $('reload').onclick = () => ask(state.tabs[state.front]?.loading ? 'stop' : 'reload');
+  $('address').oninput = () => typing = true;
+  $('address').onfocus = () => $('address').select();
+  $('address').onkeydown = e => {
+    if (e.key === 'Enter' && $('address').value.trim()) { typing = false; ask('go', { text: $('address').value, new: e.altKey }); }
+    if (e.key === 'Escape') { typing = false; $('address').value = state.tabs[state.front]?.url || ''; e.preventDefault(); ask('page'); }
+  };
+  $('word').oninput = () => { $('count').textContent = ''; ask('find', { text: $('word').value }); };
+  const again = back => $('word').value && ask('find', { text: $('word').value, again: true, back });
+  $('word').onkeydown = e => { if (e.key === 'Enter') again(e.shiftKey); if (e.key === 'Escape') { e.preventDefault(); closeFind(); } };
+  $('up').onclick = () => again(true);
+  $('down').onclick = () => again(false);
+  $('done').onclick = closeFind;
+  oncontextmenu = e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); };
+</script>

@@ -1,55 +1,52 @@
-#!/usr/bin/env bash
-# Copyright 2026 olivetty (https://github.com/olivetty)
-# SPDX-License-Identifier: AGPL-3.0-only
-#
-# Puts lector in this user's application menu, as the Desktop Entry spec says (docs/WINDOW.md, "An icon"):
-#   ~/.local/bin/lector                                   the proved build, bazel-bin/lector
-#   ~/.local/bin/lector-web                               the Human view through WebKit (tools/lector-web.py)
-#   ~/.local/bin/lector-chrome                            the Human view through Chrome (tools/lector-chrome.py)
-#   ~/.local/lib/lector/lector_web/                       its parts (tools/lector_web/)
-#   ~/.local/bin/lector-launch                            what the icon runs: lector-web, then lector
-#   ~/.local/share/applications/lector.desktop            the launcher: lector --window, and Develop (tools/dev.sh)
-#   ~/.local/share/icons/hicolor/scalable/apps/lector.svg the icon
-# Nothing outside the home folder changes.
-#
-#   tools/install.sh            install, or update after a new build
-#   tools/install.sh --remove   take them away
-set -eu
+#!/bin/bash
+# Builds lector and installs it for this user, with its icon. Run it again to update. Only the sandbox's permission
+# needs root, once.
+set -euo pipefail
 cd "$(dirname "$0")/.."
-repo=$(pwd)
-data=${XDG_DATA_HOME:-$HOME/.local/share}
-bin=$HOME/.local/bin/lector
-entry=$data/applications/lector.desktop
-icon=$data/icons/hicolor/scalable/apps/lector.svg
-web=$HOME/.local/bin/lector-web
-launch=$HOME/.local/bin/lector-launch
-lib=$HOME/.local/lib/lector
-chrome=$HOME/.local/bin/lector-chrome
-if [ "${1:-}" = --remove ]; then
-    rm -f "$bin" "$web" "$chrome" "$launch" "$entry" "$icon"
-    rm -rf "$lib"
-    command -v update-desktop-database > /dev/null && update-desktop-database "$data/applications" 2> /dev/null || true
-    echo "lector: removed $bin, $web, $lib, $launch, $entry and $icon"
-    exit 0
-fi
-if [ ! -x bazel-bin/lector ]; then
-    echo "lector: no proved build yet; run: bazel build //:lector" >&2
-    exit 1
-fi
-mkdir -p "$(dirname "$bin")" "$(dirname "$entry")" "$(dirname "$icon")"
-cp -L bazel-bin/lector "$bin.new" && chmod 755 "$bin.new" && mv "$bin.new" "$bin"
-# The helper's parts first, then the helper: a running helper older than all of them is replaced by the next start.
-mkdir -p "$lib/lector_web/readability"
-for part in tools/lector_web/*.py tools/lector_web/readability/*; do
-    to="$lib/lector_web/${part#tools/lector_web/}"
-    cp "$part" "$to.new" && mv "$to.new" "$to"
+
+lib="$HOME/.local/lib/lector"
+bin="$HOME/.local/bin/lector"
+share="${XDG_DATA_HOME:-$HOME/.local/share}"
+profile=/etc/apparmor.d/lector
+
+cargo build --release
+target="${CARGO_TARGET_DIR:-target}/release"
+# Chromium: where CEF_PATH says, or where the build has just downloaded it.
+cef="${CEF_PATH:-}"
+[ -n "$cef" ] || cef=$(dirname "$(find "$target/build" -name libcef.so -path '*cef*' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)")
+[ -f "$cef/libcef.so" ] || { echo "install: no libcef.so in \"$cef\"" >&2; exit 1; }
+
+# Into a new folder, swapped at the end: a lector that is running keeps its own files.
+new="$lib.new"
+rm -rf "$new"
+mkdir -p "$new/locales" "$(dirname "$bin")" "$share/applications"
+cp "$target/lector" "$cef"/{icudtl.dat,v8_context_snapshot.bin,vk_swiftshader_icd.json,CREDITS.html} "$cef"/*.pak "$new/"
+strip -o "$new/libcef.so" "$cef/libcef.so"
+strip -o "$new/libvk_swiftshader.so" "$cef/libvk_swiftshader.so"
+strip -o "$new/libvulkan.so.1" "$cef/libvulkan.so.1"
+cp "$cef"/locales/*.pak "$new/locales/"
+rm -rf "$lib.old"
+[ ! -e "$lib" ] || mv "$lib" "$lib.old"
+mv "$new" "$lib"
+rm -rf "$lib.old"
+ln -sf "$lib/lector" "$bin"
+
+for size in 48 128 256 512; do
+    install -Dm644 "data/icon/lector-$size.png" "$share/icons/hicolor/${size}x$size/apps/lector.png"
 done
-cp tools/lector-web.py "$web.new" && chmod 755 "$web.new" && mv "$web.new" "$web"
-cp tools/lector-chrome.py "$chrome.new" && chmod 755 "$chrome.new" && mv "$chrome.new" "$chrome"
-cp tools/lector-launch.sh "$launch.new" && chmod 755 "$launch.new" && mv "$launch.new" "$launch"
-cp data/lector.svg "$icon"
-sed -e "s|@BIN@|$bin|g" -e "s|@LAUNCH@|$launch|g" -e "s|@REPO@|$repo|g" data/lector.desktop > "$entry.new" && mv "$entry.new" "$entry"
-command -v desktop-file-validate > /dev/null && desktop-file-validate "$entry"
-command -v update-desktop-database > /dev/null && update-desktop-database "$data/applications" 2> /dev/null || true
-touch "$data/icons/hicolor"
-echo "lector: installed $bin ($(sha256sum < "$bin" | cut -c1-12)), $entry and $icon"
+sed "s|@BIN@|$bin|" data/lector.desktop > "$share/applications/lector.desktop"
+# What lector before 0.2 installed.
+rm -f "$HOME"/.local/bin/lector-{chrome,launch,web} "$share/icons/hicolor/scalable/apps/lector.svg"
+gtk-update-icon-cache -qtf "$share/icons/hicolor" 2>/dev/null || true
+update-desktop-database -q "$share/applications" 2>/dev/null || true
+echo "Installed in $lib ($(du -sh "$lib" | cut -f1))."
+
+if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+    wanted=$(sed "s|@LIB@|$lib|" data/lector.apparmor)
+    if [ "$(cat $profile 2>/dev/null)" != "$wanted" ]; then
+        echo "Ubuntu needs a permission for the sandbox, once: this asks for your password and writes $profile."
+        echo "$wanted" | sudo tee $profile > /dev/null
+        sudo apparmor_parser -r $profile
+    fi
+fi
+echo "Ready: open lector from its icon."

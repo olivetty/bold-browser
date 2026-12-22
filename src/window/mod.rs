@@ -1,0 +1,267 @@
+//! The window: a toolbar, which is a page of ours, over the page of the tab in front.
+//!
+//! Only the tab in front has a browser. A tab left goes to sleep: its browser is closed, and what is kept is its
+//! address, its place and the pages before it. It wakes when it comes back.
+//!
+//! All of it lives on CEF's UI thread. CEF calls back in the middle of a call, so nothing here calls CEF while it
+//! holds the state: take what is needed out of `with`, then call.
+
+mod commands;
+mod events;
+mod session;
+mod stats;
+mod tabs;
+
+pub use commands::command;
+pub use events::*;
+pub use tabs::{open, shared, used};
+
+use std::cell::RefCell;
+
+use cef::*;
+use serde_json::{Value, json};
+
+use crate::browser::{Role, client};
+use crate::glue::{lent, string};
+use crate::{agent, app, shields, theme};
+use tabs::Tab;
+
+const BAR_HEIGHT: i32 = 84;
+const BAR: &str = include_str!("../ui/bar.html");
+const READER: &str = include_str!("../ui/reader.html");
+const ICON: &[u8] = include_bytes!("../../data/icon/lector-128.png");
+
+#[derive(Default)]
+struct Shell {
+    window: Option<Window>,
+    bar: Option<BrowserView>,
+    content: Option<Panel>,
+    tabs: Vec<Tab>,
+    front: usize,
+    next: u32,
+    /// Closed tabs, the last one last, for Ctrl + Shift + T.
+    closed: Vec<Tab>,
+    /// Views taken out of the window, freed once the event that took them is over.
+    leaving: Vec<BrowserView>,
+    fullscreen: bool,
+    saving: bool,
+    size: WindowSize,
+}
+
+/// The window's own size, kept from one run to the next. Its place is the desktop's to choose.
+#[derive(Clone, Copy)]
+struct WindowSize {
+    width: i32,
+    height: i32,
+    maximized: bool,
+}
+
+impl Default for WindowSize {
+    fn default() -> WindowSize {
+        WindowSize { width: 1200, height: 860, maximized: false }
+    }
+}
+
+thread_local!(static SHELL: RefCell<Shell> = RefCell::default());
+
+fn with<T>(work: impl FnOnce(&mut Shell) -> T) -> T {
+    SHELL.with_borrow_mut(work)
+}
+
+fn front() -> Option<u32> {
+    with(|s| s.tabs.get(s.front).map(|t| t.id))
+}
+
+/// Something of tab `id`, if it is still open.
+fn tab<T>(id: u32, work: impl FnOnce(&mut Tab) -> T) -> Option<T> {
+    with(|s| s.tabs.iter_mut().find(|t| t.id == id).map(work))
+}
+
+pub fn is_open() -> bool {
+    with(|s| s.window.is_some())
+}
+
+/// Shows the window, with the tabs it had, and opens `url` in it if there is one.
+pub fn show(url: Option<String>) {
+    let window = with(|s| s.window.clone());
+    match (window, url) {
+        (Some(window), url) => {
+            window.restore();
+            window.activate();
+            if let Some(url) = url {
+                open(&url, true);
+            }
+        }
+        (None, url) => {
+            theme::start();
+            window_create_top_level(Some(&mut Frame_::new(url, session::size())));
+        }
+    }
+}
+
+/// A page of ours, as an address that loads nothing from outside.
+fn ours(html: &str) -> String {
+    let encoded = CefString::from(&base64_encode(Some(html.as_bytes())));
+    format!("data:text/html;charset=utf-8;base64,{encoded}")
+}
+
+fn view(role: Role, url: &str, height: i32) -> Option<BrowserView> {
+    let settings = BrowserSettings::default();
+    let mut context = app::context(crate::fetch::Who::Person);
+    browser_view_create(Some(&mut client(role)), Some(&string(url)), Some(&settings), None, context.as_mut(), Some(&mut Pane::new(height, role == Role::Bar)))
+}
+
+/// Runs a script in a page of ours.
+fn tell(view: &BrowserView, code: &str) {
+    if let Some(frame) = view.browser().and_then(|b| b.main_frame()) {
+        frame.execute_java_script(Some(&string(code)), None, 0);
+    }
+}
+
+fn tell_bar(function: &str, value: Value) {
+    if let Some(bar) = with(|s| s.bar.clone()) {
+        tell(&bar, &format!("{function}({value})"));
+    }
+}
+
+/// Draws the toolbar anew, and keeps the session.
+fn paint() {
+    let (window, title, state) = with(|s| {
+        let tabs: Vec<Value> = s.tabs.iter().map(Tab::drawn).collect();
+        let front = s.tabs.get(s.front);
+        let url = front.map(|t| t.url.clone()).unwrap_or_default();
+        let title = front.map(|t| t.name()).unwrap_or_default();
+        let shields = !shields::is_off(&url);
+        (s.window.clone(), title, json!({ "tabs": tabs, "front": s.front, "shields": shields, "site": shields::site(&url), "stats": stats::is_open() }))
+    });
+    tell_bar("draw", state);
+    if let Some(window) = window {
+        window.set_title(Some(&string(&if title.is_empty() { "lector".into() } else { format!("{title} – lector") })));
+        session::save_soon();
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct Pane {
+        height: i32,
+        bar: bool,
+    }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 1200, height: self.height + if self.bar { stats::height() } else { 0 } }
+        }
+    }
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+    }
+}
+
+wrap_panel_delegate! {
+    struct Content {}
+    impl ViewDelegate {
+        // CEF paints its own color again at each change of theme.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view { view.set_background_color(theme::background()) }
+        }
+    }
+    impl PanelDelegate {}
+}
+
+wrap_window_delegate! {
+    struct Frame_ {
+        url: Option<String>,
+        size: WindowSize,
+    }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: self.size.width, height: self.size.height }
+        }
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 420, height: 240 }
+        }
+    }
+    impl PanelDelegate {}
+    impl WindowDelegate {
+        fn on_window_created(&self, window: Option<&mut Window>) {
+            let Some(window) = window else { return };
+            let Some(bar) = view(Role::Bar, &ours(BAR), BAR_HEIGHT) else { return };
+            let Some(content) = panel_create(Some(&mut Content::new())) else { return };
+            content.set_to_fill_layout();
+            let column = BoxLayoutSettings { cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() };
+            let layout = window.set_to_box_layout(Some(&column));
+            window.add_child_view(Some(&mut View::from(&bar)));
+            window.add_child_view(Some(&mut View::from(&content)));
+            if let Some(layout) = layout { layout.set_flex_for_view(Some(&mut View::from(&content)), 1) }
+            if let Some(icon) = image_create() {
+                icon.add_png(1.0, Some(ICON));
+                window.set_window_icon(Some(&mut icon.clone()));
+                window.set_window_app_icon(Some(&mut icon.clone()));
+            }
+            commands::set_keys(window);
+            with(|s| (s.window, s.bar, s.content, s.size) = (Some(window.clone()), Some(bar), Some(content), self.size));
+            window.show();
+            session::restore();
+            match &self.url {
+                Some(url) => open(url, true),
+                None if with(|s| s.tabs.is_empty()) => open("", true),
+                None => tabs::wake_front(),
+            }
+        }
+        fn on_accelerator(&self, _window: Option<&mut Window>, id: i32) -> i32 {
+            commands::key(id)
+        }
+        fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
+            if active != 0 { theme::follow() }
+        }
+        fn initial_show_state(&self, _window: Option<&mut Window>) -> ShowState {
+            if self.size.maximized { ShowState::MAXIMIZED } else { ShowState::NORMAL }
+        }
+        fn on_window_bounds_changed(&self, window: Option<&mut Window>, bounds: Option<&Rect>) {
+            let (Some(window), Some(bounds)) = (window, bounds) else { return };
+            let maximized = window.is_maximized() != 0;
+            let own = !maximized && window.is_fullscreen() == 0 && window.is_minimized() == 0;
+            with(|s| {
+                s.size.maximized = maximized;
+                if own { (s.size.width, s.size.height) = (bounds.width, bounds.height) }
+            });
+            session::save_soon();
+        }
+        /// The strip of tabs is the title bar, with the window's buttons in it.
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+        // CEF's own answer to these is yes; the binding's is no.
+        fn can_resize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+        fn can_close(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            session::save();
+            if stats::is_open() { stats::toggle() }
+            let old = with(std::mem::take);
+            drop(old);
+            // An agent may still be reading: then lector stays, without a window.
+            agent::quit_if_idle();
+        }
+        fn window_runtime_style(&self) -> RuntimeStyle {
+            RuntimeStyle::ALLOY
+        }
+        fn linux_window_properties(&self, _window: Option<&mut Window>, properties: Option<&mut LinuxWindowProperties>) -> i32 {
+            // The name of data/lector.desktop, which ties the window to its icon.
+            if let Some(p) = properties {
+                (p.wayland_app_id, p.wm_class_class, p.wm_class_name) = (lent("lector"), lent("lector"), lent("lector"));
+            }
+            1
+        }
+    }
+}

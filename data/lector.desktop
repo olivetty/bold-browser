@@ -2,18 +2,14 @@
 Type=Application
 Version=1.5
 Name=lector
-GenericName=Web reader
-Comment=Read web pages as Markdown: in a window for people, over MCP for AI agents
-Exec=@LAUNCH@ @BIN@ --window %u
+GenericName=Web browser
+Comment=A light browser whose tabs sleep, and that agents can use
+Exec=@BIN@ %u
 TryExec=@BIN@
 Icon=lector
 Terminal=false
-StartupNotify=false
+StartupNotify=true
 StartupWMClass=lector
 Categories=Network;WebBrowser;
-Keywords=web;reader;markdown;browser;agent;mcp;
-Actions=develop;
-
-[Desktop Action develop]
-Name=Develop: rebuild on each save
-Exec=@LAUNCH@ @REPO@/tools/dev.sh
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Keywords=web;browser;internet;agent;mcp;

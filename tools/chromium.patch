@@ -1,0 +1,15 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 4d5ed330a..0f40fa3d4 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -1977,6 +1977,10 @@ if (is_mac) {
+   }
+ } else {
+   shared_library("libcef") {
++    # As Chrome links its own program: without it, nothing is optimized across files.
++    configs -= [ "//build/config/compiler:thinlto_optimize_default" ]
++    configs += [ "//build/config/compiler:thinlto_optimize_max" ]
++
+     # Necessary because the libcef_test_support target is testonly.
+     testonly = true
+ 

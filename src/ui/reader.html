@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Agent view</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; background: light-dark(#fbfbf9, #17181b); color: light-dark(#22262f, #d9dce3); }
+  header { position: sticky; top: 0; padding: 8px 24px; background: light-dark(#f0f0ec, #1f2125); color: light-dark(#5c6270, #9ba1ae); font: 13px system-ui, sans-serif; }
+  pre { margin: 0; padding: 24px; max-width: 104ch; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, monospace; }
+  a { color: light-dark(#2563d9, #7aa7ff); text-decoration: none; cursor: pointer; }
+  a:hover { text-decoration: underline; }
+  .label { opacity: .5; }
+</style>
+<header id="about">Reading…</header>
+<pre id="text"></pre>
+<script>
+  const ask = (what, more) => console.log(JSON.stringify({ do: what, ...more }));
+  function draw(p) {
+    const about = document.getElementById('about'), text = document.getElementById('text');
+    if (p.error) { about.textContent = 'An agent gets no page here'; text.textContent = p.error; return; }
+    const left = [p.hidden && `${p.hidden} hidden elements`, p.trimmed && 'menus and footer'].filter(Boolean).join(', ');
+    about.textContent = `As an agent reads it: about ${p.tokens.toLocaleString()} tokens, ${p.how}${left ? `. Left out: ${left}` : ''}`;
+    const out = document.createDocumentFragment();
+    let at = 0;
+    // Each `[text][L12]`: the text becomes the link. Text only, never HTML.
+    for (const m of p.text.matchAll(/\]\[L(\d+)\]/g)) {
+      const url = p.links[m[1]];
+      let depth = 1, i = m.index;
+      while (i > at && depth) { i--; if (p.text[i] === ']') depth++; if (p.text[i] === '[') depth--; }
+      if (depth || !url) continue;
+      const a = document.createElement('a'), label = document.createElement('span');
+      a.textContent = p.text.slice(i + 1, m.index);
+      a.title = url;
+      a.onclick = e => ask(e.ctrlKey ? 'behind' : 'go', { text: url });
+      a.onauxclick = e => { if (e.button === 1) ask('behind', { text: url }); };
+      label.className = 'label';
+      label.textContent = ` L${m[1]}`;
+      out.append(p.text.slice(at, i), a, label);
+      at = m.index + m[0].length;
+    }
+    out.append(p.text.slice(at));
+    text.replaceChildren(out);
+    scrollTo(0, 0);
+  }
+</script>
