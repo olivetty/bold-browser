@@ -46,7 +46,8 @@ class Page:
         self.line.sendall(b"\x81" + struct.pack("!BH", 0x80 | 126, len(data)) + bytes(4) + data)
         size = self.file.read(2)[1]
         size = struct.unpack("!H", self.file.read(2))[0] if size == 126 else struct.unpack("!Q", self.file.read(8))[0] if size == 127 else size
-        return json.loads(self.file.read(size))["result"]["result"].get("value")
+        # Nothing, when the page is just being changed for another.
+        return json.loads(self.file.read(size)).get("result", {}).get("result", {}).get("value")
 
 
 def watch(shields, port, number, out):

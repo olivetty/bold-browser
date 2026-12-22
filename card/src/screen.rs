@@ -23,6 +23,8 @@ pub enum Mouse {
     At(Option<(f32, f32)>),
     Down,
     Up,
+    /// The wheel, up or down.
+    Wheel(bool),
 }
 
 pub struct Screen {
@@ -77,6 +79,7 @@ impl Screen {
                     X::EnterNotify(e) => Event::Mouse(Mouse::At(Some((e.event_x.into(), e.event_y.into())))),
                     X::LeaveNotify(e) if e.mode == NotifyMode::NORMAL => Event::Mouse(Mouse::At(None)),
                     X::ButtonPress(e) if e.detail == 1 => Event::Mouse(Mouse::Down),
+                    X::ButtonPress(e) if matches!(e.detail, 4 | 5) => Event::Mouse(Mouse::Wheel(e.detail == 4)),
                     X::ButtonRelease(e) if e.detail == 1 => Event::Mouse(Mouse::Up),
                     X::Expose(_) => Event::Draw,
                     X::PropertyNotify(e) if e.window == root => Event::Place,

@@ -15,17 +15,20 @@ const LOOK: i64 = 5000;
 const SILENT: u32 = 60;
 
 /// What a page, or a frame of it from another site, holds: whether it plays aloud, in its shadow trees too (a player
-/// without an element in the page says so itself), the size of its video, text that would be lost, its place.
+/// without an element in the page says so itself), the size of its video, how loud it is, text that would be lost, its
+/// place. What was silenced in the card (`hushed`) still counts as heard. YouTube keeps a volume of its own.
 const ASK: &str = "(() => {
     const all = r => [...r.querySelectorAll('*')].flatMap(e => [...e.matches('video,audio') ? [e] : [], ...e.shadowRoot ? all(e.shadowRoot) : []]);
-    const players = all(document).filter(m => !m.muted && m.volume > 0), size = v => v.clientWidth * v.clientHeight || 1;
+    const players = all(document).filter(m => m.muted || !m.volume ? m.hushed : !(m.hushed = false)), size = v => v.clientWidth * v.clientHeight || 1;
     const film = players.filter(m => m.videoWidth && m.currentTime > 0).sort((a, b) => a.paused - b.paused || size(b) - size(a))[0];
+    const heard = film ?? players.find(m => !m.paused) ?? players[0], own = heard?.closest('#movie_player'), tube = own?.setVolume && own;
     const typed = [...document.querySelectorAll('textarea,input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=number],input[type=url]')]
         .some(f => f.value !== f.defaultValue && f.value.length > 2 && f.checkVisibility?.());
     const plays = players.some(m => !m.paused && !m.ended) || navigator.mediaSession?.playbackState === 'playing';
     SHOW
     const art = !!navigator.mediaSession?.metadata?.artwork?.length;
-    return { x: scrollX, y: scrollY, typed, plays, art, film: film ? size(film) : 0 };
+    const level = heard ? tube ? tube.getVolume() / 100 : heard.volume : null;
+    return { x: scrollX, y: scrollY, typed, plays, art, level, hushed: !!heard?.hushed, film: film ? size(film) : 0 };
 })()";
 
 /// `ASK` up to where the video is known, and then this.
@@ -34,7 +37,7 @@ pub fn with_film(then: &str) -> String {
 }
 
 /// Asks the page of a tab, with its frames, what it holds. `then` gets it in one: `plays`, `typed`, whether it gave a
-/// picture for what plays (`art`), and the place `x`, `y`.
+/// picture for what plays (`art`), its volume from 0 to 1 (`level`) if it can be set, and the place `x`, `y`.
 pub fn ask(id: u32, then: impl FnOnce(Value) + Send + 'static) {
     let browser = tab(id, |t| t.browser).unwrap_or(0);
     devtools::everywhere(browser, &ASK.replace("SHOW", ""), move |answers| {
@@ -43,9 +46,55 @@ pub fn ask(id: u32, then: impl FnOnce(Value) + Send + 'static) {
             let film = answers.iter().filter(|(_, said)| said["film"].as_u64() > Some(0)).max_by_key(|(_, said)| said["film"].as_u64());
             tab(id, |t| t.film = film.map(|(frame, _)| frame.clone()));
             let page = answers.first().map(|(_, said)| said.clone()).unwrap_or_default();
-            then(json!({ "plays": any("plays"), "typed": any("typed"), "art": any("art"), "x": page["x"], "y": page["y"] }));
+            let loud = film.or_else(|| answers.iter().find(|(_, said)| said["level"].is_number())).map(|(_, said)| said);
+            let (level, hushed) = loud.map(|l| (l["level"].clone(), l["hushed"] == true)).unwrap_or_default();
+            then(json!({ "plays": any("plays"), "typed": any("typed"), "art": any("art"), "level": level, "hushed": hushed, "x": page["x"], "y": page["y"] }));
         });
     });
+}
+
+/// Makes what plays in a tab as loud as this, from 0 to 1, or silent.
+pub fn tune(id: u32, level: f64, hushed: bool) {
+    let set = format!("if (heard) {{
+        const [level, hushed] = [{}, {hushed}];
+        heard.hushed = hushed;
+        if (tube) {{ tube.setVolume(Math.round(level * 100)); hushed ? tube.mute() : tube.unMute(); }} else {{ [heard.volume, heard.muted] = [level, hushed]; }}
+    }}", level.clamp(0.0, 1.0));
+    devtools::everywhere(tab(id, |t| t.browser).unwrap_or(0), &ASK.replace("SHOW", &set), |_| {});
+}
+
+/// YouTube brings as large a video as its page would show, up to 4K. For the card 480 lines are enough. Given a range, not
+/// one quality, it changes with no gap in the sound, once what it already has is played. It also remembers each choice, and
+/// follows what it remembers: until the page is back as it was that memory is only lent, and what the person chose stays
+/// on the disk.
+const FIT: &str = "if (tube?.setPlaybackQualityRange && tube.getPreferredQuality) {
+    const key = 'yt-player-quality', most = 'large';
+    const lend = () => {
+        const store = Storage.prototype, { getItem, setItem } = store;
+        let lent = localStorage.getItem(key);
+        store.getItem = function (k) { return k === key ? lent : getItem.call(this, k); };
+        store.setItem = function (k, v) { if (k === key) lent = String(v); else setItem.call(this, k, v); };
+        return () => Object.assign(store, { getItem, setItem });
+    };
+    const wish = tube.wish ?? tube.getPreferredQuality();
+    if (SMALL && !['tiny', 'small', 'medium', most].includes(wish)) {
+        tube.wish = wish;
+        tube.free ??= lend();
+        if (tube.getPreferredQuality() !== most) tube.setPlaybackQualityRange('tiny', most);
+    } else if (!SMALL && tube.wish) {
+        delete tube.wish;
+        tube.setPlaybackQualityRange(wish, wish);
+        setTimeout(() => {
+            if (tube.wish) return;
+            tube.free?.();
+            delete tube.free;
+        }, 1500);
+    }
+}";
+
+/// Lets the page of a tab bring a video only as large as the card needs, or as it was.
+pub fn fit(id: u32, small: bool) {
+    devtools::everywhere(tab(id, |t| t.browser).unwrap_or(0), &ASK.replace("SHOW", &FIT.replace("SMALL", &small.to_string())), |_| {});
 }
 
 /// The tab that is heard: one left while it played, or the one in front.

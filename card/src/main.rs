@@ -2,9 +2,11 @@
 //! bar. lector starts it and speaks with it through its input and output, a line of JSON each way:
 //!
 //! - to the card: `{"away": true, "on": true}`, whether the person is away from what plays and wants a card, and
-//!   `{"frame": "…"}`, a picture of the video (JPEG, base64), or `null` when there is none;
+//!   `"small": true` for only a small square; `{"frame": "…"}`, a picture of the video (JPEG, base64), or `null` when there
+//!   is none; `{"art": true, "level": 0.7, "hushed": false}`, whether the page gave a picture, and how loud it is;
 //! - from it: `{"do": "home"}` to the page, `"stop"`, `"quit"`, and `{"do": "watch", "width": 200}` for pictures of the
-//!   video that wide, none for 0.
+//!   video that wide, none for 0; `"small"` for the square, or the card again; `"look"` for what the page gives; `"tune"`
+//!   with a level, to make it as loud.
 //!
 //! The title, the time and the buttons are Chromium's own media controls (`media.rs`).
 
@@ -33,6 +35,8 @@ const GAP: f32 = 16.0;
 /// Between two windows there is a moment with neither.
 const SETTLE: Duration = Duration::from_millis(250);
 const COME: f32 = 0.2;
+/// How long the bar stays the volume's.
+const TUNES: Duration = Duration::from_millis(1500);
 const TICK: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy)]
@@ -78,10 +82,18 @@ struct Card {
     icon_drawn: Option<Pixmap>,
     frame: Option<Pixmap>,
     large: bool,
+    /// Only a small square with the picture.
+    small: bool,
     watched: u32,
     mouse: Option<(f32, f32)>,
     /// Where the bar was taken to.
     dragged: Option<f32>,
+    /// How loud the page is, if it can be told, and whether it was silenced here.
+    level: Option<f32>,
+    hushed: bool,
+    /// When the volume was last touched: for a moment more, the bar is for it. And whether it is held by the mouse.
+    tuned: Option<Instant>,
+    held: bool,
 }
 
 fn say(what: Value) {
@@ -106,11 +118,28 @@ fn picture(bytes: &[u8]) -> Option<Pixmap> {
 
 impl Card {
     fn places(&self) -> Places {
-        draw::places(self.frame.as_ref().map(|f| f.height() as f32 / f.width() as f32), self.large)
+        draw::places(self.frame.as_ref().map(|f| f.height() as f32 / f.width() as f32), self.large, self.small)
     }
 
     fn over(&self) -> Option<Part> {
         self.mouse.and_then(|(x, y)| self.places().at(x, y))
+    }
+
+    fn tunes(&self) -> bool {
+        self.level.is_some() && (self.held || self.over() == Some(Part::Volume) || self.tuned.is_some_and(|at| at.elapsed() < TUNES))
+    }
+
+    /// Makes what plays as loud as this; nothing is silence.
+    fn tune(&mut self, level: f32) {
+        let hushed = level < 0.01;
+        self.tuned = Some(Instant::now());
+        if self.level == Some(level) && self.hushed == hushed { return }
+        (self.level, self.hushed) = (Some(level), hushed);
+        self.say_level();
+    }
+
+    fn say_level(&self) {
+        say(json!({ "do": "tune", "level": self.level, "hushed": self.hushed }));
     }
 
     fn position(&self) -> i64 {
@@ -129,6 +158,7 @@ impl Card {
             (self.seen, self.goes, self.mouse) = (Some(Instant::now()), None, None);
             if let Some(screen) = &self.screen { screen.raise() }
             let _ = self.player.send(Do::Where);
+            say(json!({ "do": "look" }));
             self.watch();
         } else if !wanted && self.seen.is_some() && self.goes.is_none() {
             self.goes = Some(Instant::now());
@@ -139,7 +169,7 @@ impl Card {
     /// Asks lector for as large a video as is shown.
     fn watch(&mut self) {
         let scale = self.screen.as_ref().map_or(1.0, |s| s.scale);
-        let width = if self.seen.is_none() || self.goes.is_some() { 0.0 } else if self.large { draw::WIDTH } else { self.places().art_width().max(100.0) };
+        let width = if self.seen.is_none() || self.goes.is_some() { 0.0 } else if self.large && !self.small { draw::WIDTH } else { self.places().art_width().max(100.0) };
         let width = (width * scale) as u32;
         if width != self.watched {
             self.watched = width;
@@ -151,8 +181,13 @@ impl Card {
         if let Some(away) = said["away"].as_bool() {
             (self.away, self.on) = (away, said["on"] != false);
             self.settles = Some(Instant::now() + SETTLE);
+            self.small = said["small"] == true;
+            self.watch();
         }
-        if let Some(art) = said["art"].as_bool() { self.covered = art }
+        if let Some(art) = said["art"].as_bool() {
+            self.covered = art;
+            if !self.held { (self.level, self.hushed) = (said["level"].as_f64().map(|l| l as f32), said["hushed"] == true) }
+        }
         if let Some(frame) = said.get("frame") {
             self.frame = frame.as_str().and_then(|f| STANDARD.decode(f).ok()).and_then(|f| picture(&f));
         }
@@ -161,9 +196,11 @@ impl Card {
     fn changed(&mut self, now: Option<Now>) {
         if now == self.now { return }
         if self.now.as_ref().map(|n| &n.track) != now.as_ref().map(|n| &n.track) { self.at = 0 }
+        if self.seen.is_some() && self.now.as_ref().map(|n| &n.title) != now.as_ref().map(|n| &n.title) { say(json!({ "do": "look" })) }
         let art = now.as_ref().map(|n| n.art.clone()).unwrap_or_default();
         if self.cover.as_ref().is_none_or(|(of, _)| *of != art) {
             self.cover = std::fs::read(&art).ok().and_then(|b| picture(&b)).map(|p| (art, p));
+            if self.seen.is_some() { say(json!({ "do": "look" })) }
         }
         match (&now, &self.icon) {
             (now, Some(icon)) => { icon.update(|i| i.change(now)); }
@@ -194,11 +231,22 @@ impl Card {
             Mouse::At(at) => {
                 let scale = self.screen.as_ref().map_or(1.0, |s| s.scale);
                 // The bar, once taken, follows the mouse out of the card too.
-                if at.is_none() && self.dragged.is_some() { return }
+                if at.is_none() && (self.held || self.dragged.is_some()) { return }
+                // From the speaker to the bar there is a way to go.
+                if self.tunes() && matches!(self.over(), Some(Part::Volume | Part::Bar)) { self.tuned = Some(Instant::now()) }
                 self.mouse = at.map(|(x, y)| (x / scale - draw::SHADOW, y / scale - draw::SHADOW));
                 if let (Some(_), Some((x, _))) = (self.dragged, self.mouse) { self.dragged = Some(self.places().along(x)) }
+                if let (true, Some((x, _))) = (self.held, self.mouse) { self.tune(self.places().along(x)) }
             }
+            Mouse::Wheel(up) => if let Some(level) = self.level {
+                let level = if self.hushed { 0.0 } else { level };
+                self.tune(((level * 20.0).round() + if up { 1.0 } else { -1.0 }).clamp(0.0, 20.0) / 20.0);
+            },
             Mouse::Down => {
+                if let (Some(Part::Bar), Some((x, _)), true) = (self.over(), self.mouse, self.tunes()) {
+                    self.held = true;
+                    return self.tune(self.places().along(x));
+                }
                 if let (Some(Part::Bar), Some((x, _))) = (self.over(), self.mouse) && self.now.as_ref().is_some_and(|n| n.length.is_some()) {
                     self.dragged = Some(self.places().along(x));
                     return;
@@ -208,6 +256,13 @@ impl Card {
                     Some(Part::Play) => self.act(Act::Play),
                     Some(Part::Previous) => self.act(Act::Previous),
                     Some(Part::Next) => self.act(Act::Next),
+                    Some(Part::Volume) if self.level.is_some() => {
+                        self.hushed = !self.hushed;
+                        // Silenced by turning it down to nothing, it comes back at half.
+                        if !self.hushed { self.level = self.level.map(|l| if l < 0.01 { 0.5 } else { l }) }
+                        self.say_level();
+                    }
+                    Some(Part::Small) => say(json!({ "do": "small" })),
                     Some(Part::Size) if self.frame.is_some() => {
                         self.large = !self.large;
                         self.watch();
@@ -222,6 +277,7 @@ impl Card {
                 }
             }
             Mouse::Up => {
+                self.held = false;
                 if let (Some(to), Some(now)) = (self.dragged.take(), &self.now) && let Some(all) = now.length {
                     let to = (all as f64 * f64::from(to)) as i64;
                     (self.at, self.read_at) = (to, Instant::now());
@@ -248,7 +304,7 @@ impl Card {
         let at = self.dragged.zip(now.length).map_or(at, |(to, all)| (all as f64 * f64::from(to)) as i64);
         let at = now.length.map_or(at, |all| at.clamp(0, all));
         let art = self.frame.as_ref().or(self.cover.as_ref().filter(|_| self.covered).map(|(_, p)| p)).or(self.icon_drawn.as_ref());
-        let look = Look { now, at, art, video: self.frame.is_some(), inside: self.mouse.is_some(), over, since: seen.elapsed().as_secs_f32(), there };
+        let look = Look { now, at, art, video: self.frame.is_some(), level: self.level.map(|l| if self.hushed { 0.0 } else { l }), tunes: self.tunes(), inside: self.mouse.is_some(), over, since: seen.elapsed().as_secs_f32(), there };
         let (Some(painter), Some(screen)) = (&mut self.painter, &mut self.screen) else { return };
         if let Some(picture) = painter.draw(&look, &places, screen.scale) && let Err(e) = screen.draw(&picture, draw::SHADOW, GAP) {
             // XWayland ended, as it may when nothing uses it: the next card finds it again.
@@ -283,7 +339,8 @@ fn main() {
     let screen = Screen::new(tell.clone()).inspect_err(|e| eprintln!("lector-card: no card: {e}")).ok();
     let mut card = Card {
         tell, player, screen, painter: None, icon: None, now: None, on: false, away: false, settles: None, seen: None, goes: None, at: 0, read_at: Instant::now(),
-        cover: None, covered: false, icon_drawn: picture(include_bytes!("../../data/icon/lector-128.png")), frame: None, large: false, watched: 0, mouse: None, dragged: None,
+        cover: None, covered: false, icon_drawn: picture(include_bytes!("../../data/icon/lector-128.png")), frame: None, large: false, small: false, watched: 0, mouse: None, dragged: None,
+        level: None, hushed: false, tuned: None, held: false,
     };
     let (mut drawn, mut asked) = (Instant::now(), Instant::now());
     loop {

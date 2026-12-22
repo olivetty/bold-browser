@@ -23,9 +23,16 @@ subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s
                 "-c:v", "libvpx", "-b:v", "300k", "-c:a", "libopus", str(clip)], check=True)
 PLAY = """<title>NAME</title><body style="margin:0"><button style="width:100vw;height:200px" onclick="m.paused ? m.play() : m.pause()">Play</button><TAG id=m loop></TAG><script>
 m.src = URL.createObjectURL(new Blob([Uint8Array.from(atob('DATA'), c => c.charCodeAt(0))], { type: 'video/webm' }));
-let stops = 0; m.onpause = () => stops++; setInterval(() => { document.title = `NAME ${m.paused ? 'silent' : 'plays'} ${stops}`; }, 200);</script>"""
+let stops = 0; m.onpause = () => stops++; setInterval(() => { document.title = `NAME ${m.paused ? 'silent' : 'plays'} ${stops}`; }, 200);
+m.onvolumechange = () => { history.replaceState(0, '', `#${m.muted ? 'muted' : 'loud'}-${Math.round(m.volume * 100)}`); };</script>"""
 for name, tag in ("Film", "video"), ("Song", "audio"):
     PAGES["/" + name.lower()] = PLAY.replace("TAG", tag).replace("NAME", name).replace("DATA", base64.b64encode(clip.read_bytes()).decode())
+# A player with YouTube's own functions for its quality, which says in its title what it was told, and what it finds remembered.
+PAGES["/tube"] = PLAY.replace("TAG", "video").replace("NAME", "Tube").replace("DATA", base64.b64encode(clip.read_bytes()).decode()).replace("<video id=m loop></video>", "<div id=movie_player><video id=m loop></video></div>").replace("let stops = 0;", """
+let wish = 'auto', told = []; localStorage.setItem('yt-player-quality', 'mine');
+Object.assign(movie_player, { getPreferredQuality: () => wish, getPlaybackQuality: () => 'hd720', getVolume: () => 100, setVolume() {}, mute() {}, unMute() {},
+    setPlaybackQualityRange(from, to) { wish = to; told.push(`${from}-${to}`); localStorage.setItem('yt-player-quality', to); } });
+let stops = 0;""").replace("document.title = `Tube ${m.paused ? 'silent' : 'plays'} ${stops}`", "document.title = `Tube ${told} finds ${localStorage.getItem('yt-player-quality')}, has ${Object.entries(localStorage).find(e => e[0] === 'yt-player-quality')?.[1]}`")
 PAGES["/opens"] = """<title>Opens</title><button style="width:100vw;height:200px" onclick="open('/other', 'w', 'width=300,height=300')">Open</button>"""
 base = site()
 PAGES["/frame"] = f"""<title>Frame</title><body style="margin:0"><iframe allow="autoplay" style="border:0;width:100vw;height:400px" src="{base.replace("127.0.0.1", "localhost")}/film"></iframe>"""
@@ -95,8 +102,8 @@ def cross():
 def press(name):
     """Clicks a part of the card."""
     x, y, w, h = card()
-    keys = ["size", "previous", "play", "next", "home"]
-    at = (x + 16 + 318 * (keys.index(name) + 0.5) / 5, y + h - 27) if name in keys else {"art": (x + 40, y + 40), "close": (x + w - 30, y + 28), "bar": (x + w // 2, y + 77)}[name]
+    keys = {"small": -142, "size": -102, "previous": -54, "play": 0, "next": 54, "volume": 102, "home": 142}
+    at = (x + w / 2 + keys[name], y + h - 27) if name in keys else {"art": (x + 40, y + 40), "close": (x + w - 30, y + 28), "bar": (x + w // 2, y + 77)}[name]
     desk.click(*at, rest=0.3)
 
 
@@ -110,6 +117,18 @@ def moving(large=False):
         seen.append(cut)
         time.sleep(0.5)
     return seen[0] != seen[1] and len(set(seen[0])) > 50
+
+
+def still_art():
+    """lector's icon, where the page gives no picture: its orange, which Chromium's logo has not. It does not move."""
+    x, y, *_ = card()
+    seen = []
+    for i in range(2):
+        desk.picture("art")
+        seen.append(subprocess.run(["convert", f"{desk.pictures}/art.png", "-crop", f"50x46+{x + 18}+{y + 18}", "+repage", "-depth", "8", "rgb:-"], capture_output=True).stdout)
+        time.sleep(0.4)
+    art = seen[0]
+    return seen[0] == seen[1] and sum(r > 220 and 60 < g < 170 and b < 90 for r, g, b in zip(art[::3], art[1::3], art[2::3])) > 40
 
 
 def still():
@@ -163,6 +182,12 @@ def titles():
     """As the session has them, which is what the pages said last."""
     time.sleep(1.2)
     return [t["title"] for t in json.loads(session.read_text())["tabs"]]
+
+
+def loud():
+    """What the page last heard of its volume, which it writes in its address."""
+    time.sleep(1.2)
+    return json.loads(session.read_text())["tabs"][0]["url"].partition("#")[2]
 
 
 def ended(p):
@@ -220,6 +245,37 @@ desk.picture("mini-video")
 press("size")
 time.sleep(0.5)
 check("and goes back beside the title", card() == small and moving(), (small, card()))
+press("small")
+time.sleep(1)
+desk.move(300, 300)
+time.sleep(0.3)
+desk.picture("mini-small")
+now = card()
+check("made small: only a square in the corner, with the video", now[2:] == [88, 88] and now[:2] == [AREA[0] - GAP - 88, AREA[1] - GAP - 88] and moving() and state() == "Playing", (state(), now))
+check("which is remembered", until(lambda: json.loads(session.read_text())["small"], 3))
+desk.click(now[0] + 44, now[1] + 44, rest=0.3)
+time.sleep(0.6)
+check("a click on it brings the card back", card() == small and moving(), card())
+x, y, w, h = card()
+desk.move(x + w // 2, y + 30)
+for _ in range(4):
+    desk.remote("NotifyPointerAxisDiscrete", "(ui)", 0, 1)
+time.sleep(0.3)
+desk.picture("mini-volume")
+check("the wheel over the card makes it softer", until(lambda: loud() == "loud-80", 3), loud())
+desk.remote("NotifyPointerAxisDiscrete", "(ui)", 0, -1)
+check("and louder", until(lambda: loud() == "loud-85", 3), loud())
+press("volume")
+check("the speaker silences it, and it plays on", until(lambda: loud() == "muted-85", 3) and state() == "Playing" and card(), (loud(), state(), card()))
+time.sleep(6)
+check("for as long as it is wanted", state() == "Playing" and card(), (state(), card()))
+press("volume")
+check("and gives its sound back", until(lambda: loud() == "loud-85", 3), loud())
+desk.click(x + 16 + 318 * 0.4, y + 77, rest=0.2)
+check("then the bar is for the volume", until(lambda: loud() in ("loud-39", "loud-40", "loud-41"), 3), loud())
+time.sleep(2)
+desk.click(x + 16 + 318 * 0.2, y + 77, rest=0.2)
+check("and soon for the time again", until(lambda: abs(player("Position") - 4e6) < 2.5e6, 2) and loud() in ("loud-39", "loud-40", "loud-41"), (player("Position"), loud()))
 press("home")
 check("the arrows bring the window back, with the keys", until(lambda: window() and window()[4] and not card()) and state() == "Playing", (state(), window(), card()))
 cross()
@@ -288,6 +344,22 @@ check("and is seen", moving(), card())
 choose("Close lector")
 check("the menu ends lector", ended(p), p.poll())
 
+# As large a video as the card needs, where the site lets it be chosen.
+keep("/tube", "/other")
+p = start()
+play()
+desk.keys(CTRL, TAB)
+until(card)
+time.sleep(5)
+check("a video stays as it is at first", titles()[0] == "Tube finds mine, has mine", titles())
+time.sleep(4)
+check("then a smaller one is asked for, and only the page finds that remembered", titles()[0] == "Tube tiny-large finds large, has mine", titles())
+desk.keys(CTRL, TAB)
+until(lambda: not card())
+check("and back in the page all is as it was", until(lambda: titles()[0] == "Tube tiny-large,auto-auto finds mine, has mine", 5), titles())
+p.terminate()
+ended(p)
+
 # Sound without a picture.
 keep("/song")
 p = start()
@@ -296,10 +368,7 @@ cross()
 check("sound alone goes on, with the card", until(lambda: not window() and card()) and state() == "Playing", (state(), desk.windows("w.get_title()")))
 time.sleep(0.6)
 desk.picture("mini-song")
-x, y, *_ = card()
-art = subprocess.run(["convert", f"{desk.pictures}/mini-song.png", "-crop", f"50x46+{x + 18}+{y + 18}", "+repage", "-depth", "8", "rgb:-"], capture_output=True).stdout
-# Its orange, which Chromium's logo has not.
-check("with lector's icon where the page gives no picture", sum(r > 220 and 60 < g < 170 and b < 90 for r, g, b in zip(art[::3], art[1::3], art[2::3])) > 40)
+check("with lector's icon where the page gives no picture", still_art())
 subprocess.run([BIN, "--close"], env=desk.env, stdout=log, stderr=log)
 check("and ends with lector --close", ended(p), p.poll())
 

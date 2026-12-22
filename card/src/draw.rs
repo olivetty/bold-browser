@@ -13,16 +13,21 @@ const ART: f32 = 50.0;
 /// A tall video keeps its shape in a frame no taller than this.
 const TALLEST: f32 = 300.0;
 const ROUND: f32 = 22.0;
+/// The small square.
+pub const SIDE: f32 = 88.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Part {
     Art,
     Close,
     Bar,
+    /// To the small square, and with a click on it back to the card.
+    Small,
     Size,
     Previous,
     Play,
     Next,
+    Volume,
     Home,
 }
 
@@ -30,15 +35,20 @@ pub enum Part {
 type Place = (f32, f32, f32, f32);
 
 pub struct Places {
+    pub width: f32,
     pub height: f32,
     art: Place,
     /// The title and the artist.
     words: Place,
-    parts: [(Part, Place); 8],
+    parts: [(Part, Place); 10],
 }
 
 /// `shape` is the height of the video for a width of one, if there is a video.
-pub fn places(shape: Option<f32>, large: bool) -> Places {
+pub fn places(shape: Option<f32>, large: bool, small: bool) -> Places {
+    if small {
+        let all = (0.0, 0.0, SIDE, SIDE);
+        return Places { width: SIDE, height: SIDE, art: all, words: all, parts: [(Part::Small, all); 10] };
+    }
     let above = match shape {
         Some(shape) if large => (INSIDE * shape).min(TALLEST).round(),
         _ => 0.0,
@@ -53,12 +63,14 @@ pub fn places(shape: Option<f32>, large: bool) -> Places {
     let left = if above > 0.0 { PAD } else { art.0 + art.2 + 12.0 };
     let bar = top + row + 6.0;
     let keys = bar + 34.0;
-    let key = |n: f32, size: f32| (PAD + INSIDE * (n + 0.5) / 5.0 - size / 2.0, keys + 23.0 - size / 2.0, size, size);
+    // The large three in the middle, the small ones at the sides.
+    let key = |x: f32, size: f32| (WIDTH / 2.0 + x - size / 2.0, keys + 23.0 - size / 2.0, size, size);
     let parts = [
         (Part::Close, (WIDTH - PAD - 28.0, top, 28.0, 28.0)), (Part::Art, art), (Part::Bar, (PAD, bar, INSIDE, 14.0)),
-        (Part::Size, key(0.0, 34.0)), (Part::Previous, key(1.0, 40.0)), (Part::Play, key(2.0, 46.0)), (Part::Next, key(3.0, 40.0)), (Part::Home, key(4.0, 34.0)),
+        (Part::Small, key(-142.0, 34.0)), (Part::Size, key(-102.0, 34.0)), (Part::Previous, key(-54.0, 40.0)), (Part::Play, key(0.0, 46.0)), (Part::Next, key(54.0, 40.0)),
+        (Part::Volume, key(102.0, 34.0)), (Part::Home, key(142.0, 34.0)),
     ];
-    Places { height: keys + 50.0, art, words: (left, top, WIDTH - PAD - 34.0 - left, row), parts }
+    Places { width: WIDTH, height: keys + 50.0, art, words: (left, top, WIDTH - PAD - 34.0 - left, row), parts }
 }
 
 impl Places {
@@ -71,9 +83,13 @@ impl Places {
         ((x - PAD) / INSIDE).clamp(0.0, 1.0)
     }
 
-    /// How wide the picture is.
+    /// How wide the video is drawn. In the small square its sides are cut off.
     pub fn art_width(&self) -> f32 {
-        self.art.2
+        if self.is_small() { SIDE * 16.0 / 9.0 } else { self.art.2 }
+    }
+
+    fn is_small(&self) -> bool {
+        self.width == SIDE
     }
 }
 
@@ -83,6 +99,9 @@ pub struct Look<'a> {
     pub at: i64,
     pub art: Option<&'a Pixmap>,
     pub video: bool,
+    /// How loud it is, from 0 to 1, if that can be changed; and whether the bar shows this now, in place of the time.
+    pub level: Option<f32>,
+    pub tunes: bool,
     /// Where the mouse is, if it is over the card, and the part under it.
     pub inside: bool,
     pub over: Option<Part>,
@@ -147,17 +166,21 @@ impl Painter {
 
     pub fn draw(&mut self, look: &Look, places: &Places, scale: f32) -> Option<Pixmap> {
         let size = |v: f32| ((v + 2.0 * SHADOW) * scale).round() as u32;
-        let (w, h) = (size(WIDTH), size(places.height));
+        let (w, h) = (size(places.width), size(places.height));
         if self.empty.as_ref().is_none_or(|e| (e.width(), e.height()) != (w, h)) {
-            self.empty = Some(empty(w, h, places.height, scale)?);
+            self.empty = Some(empty(w, h, places, scale)?);
         }
         let mut on = self.empty.clone()?;
         let ours = Transform::from_translate(SHADOW, SHADOW).post_scale(scale, scale);
         self.picture(&mut on, look, places, ours);
-        self.words(&mut on, look, places, scale);
-        self.time(&mut on, look, places, ours, scale);
-        corner(&mut on, look, places, ours);
-        for (part, place) in &places.parts { key(&mut on, look, *part, *place, ours) }
+        if places.is_small() {
+            square(&mut on, look, ours);
+        } else {
+            self.words(&mut on, look, places, scale);
+            self.time(&mut on, look, places, ours, scale);
+            corner(&mut on, look, places, ours);
+            for (part, place) in &places.parts { key(&mut on, look, *part, *place, ours) }
+        }
         if look.there < 1.0 {
             // It rises as it comes.
             let mut paler = Pixmap::new(w, h)?;
@@ -170,14 +193,14 @@ impl Painter {
 
     fn picture(&self, on: &mut Pixmap, look: &Look, places: &Places, ours: Transform) {
         let (x, y, w, h) = places.art;
-        let Some(frame) = round(x, y, w, h, 9.0) else { return };
+        let Some(frame) = round(x, y, w, h, if places.is_small() { ROUND } else { 9.0 }) else { return };
         let mut behind = white(0.1);
         if look.video { behind.set_color(Color::BLACK) }
         on.fill_path(&frame, &behind, FillRule::Winding, ours, None);
         let Some(art) = look.art else { return };
-        // A cover fills its square; a video is seen whole.
+        // A cover fills its square; a video is seen whole, but in the small square.
         let (across, down) = (w / art.width() as f32, h / art.height() as f32);
-        let by = if look.video { across.min(down) } else { across.max(down) };
+        let by = if look.video && !places.is_small() { across.min(down) } else { across.max(down) };
         let (aw, ah) = (art.width() as f32 * by, art.height() as f32 * by);
         let place = Transform::from_scale(by, by).post_translate(x + (w - aw) / 2.0, y + (h - ah) / 2.0);
         let paint = Paint { shader: Pattern::new(art.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1.0, place), anti_alias: true, ..Default::default() };
@@ -218,11 +241,16 @@ impl Painter {
         let (x, y, w, h) = places.parts[2].1;
         let thick = if look.over == Some(Part::Bar) { 7.0 } else { 5.0 };
         let middle = y + (h - thick) / 2.0;
-        let done = look.now.length.map_or(1.0, |all| (look.at as f32 / all as f32).clamp(0.0, 1.0));
+        let level = look.level.filter(|_| look.tunes);
+        let done = level.or(look.now.length.map(|all| (look.at as f32 / all as f32).clamp(0.0, 1.0))).unwrap_or(1.0);
         if let Some(all) = round(x, middle, w, thick, 4.0) { on.fill_path(&all, &white(0.2), FillRule::Winding, ours, None) }
         if let Some(part) = round(x, middle, (w * done).max(thick), thick, 4.0) { on.fill_path(&part, &white(0.85), FillRule::Winding, ours, None) }
         let left = look.now.length.map(|all| format!("−{}", time(all - look.at)));
         let passed = if left.is_some() { time(look.at) } else { "Live".into() };
+        let (passed, left) = match level {
+            Some(level) => (if level > 0.0 { "Volume" } else { "Muted" }.into(), Some(format!("{:.0}%", level * 100.0))),
+            None => (passed, left),
+        };
         for (text, right) in [(Some(passed), false), (left, true)] {
             let Some(text) = text else { continue };
             let line = self.text.line(&text, 12.0 * scale, false, 155);
@@ -233,8 +261,9 @@ impl Painter {
 }
 
 /// The card's own shape, on its shadow.
-fn empty(w: u32, h: u32, height: f32, scale: f32) -> Option<Pixmap> {
+fn empty(w: u32, h: u32, places: &Places, scale: f32) -> Option<Pixmap> {
     let ours = Transform::from_translate(SHADOW, SHADOW).post_scale(scale, scale);
+    let (width, height) = (places.width, places.height);
     let mut made = Pixmap::new(w, h)?;
     let mut paint = Paint { anti_alias: true, ..Default::default() };
     // Rings, each a little larger and paler, are soft enough for a shadow and need no blur.
@@ -242,16 +271,28 @@ fn empty(w: u32, h: u32, height: f32, scale: f32) -> Option<Pixmap> {
     for ring in 0..rings {
         let out = SHADOW - 4.0 - ring as f32;
         paint.set_color(Color::from_rgba(0.0, 0.0, 0.0, 0.004 + 0.0022 * ring as f32)?);
-        made.fill_path(&round(-out, 4.0 - out, WIDTH + 2.0 * out, height + 2.0 * out, ROUND + out)?, &paint, FillRule::Winding, ours, None);
+        made.fill_path(&round(-out, 4.0 - out, width + 2.0 * out, height + 2.0 * out, ROUND + out)?, &paint, FillRule::Winding, ours, None);
     }
-    let card = round(0.0, 0.0, WIDTH, height, ROUND)?;
-    // Nothing of the shadow under the card, which lets a little light through.
-    let clear = Paint { blend_mode: BlendMode::Clear, anti_alias: true, ..Default::default() };
-    made.fill_path(&card, &clear, FillRule::Winding, ours, None);
-    paint.set_color(Color::from_rgba8(68, 68, 72, 247));
+    let card = round(0.0, 0.0, width, height, ROUND)?;
+    // Over its shadow, with no line around it: that looked like a white edge on a dark desktop.
+    paint.set_color(Color::from_rgba8(68, 68, 72, 255));
     made.fill_path(&card, &paint, FillRule::Winding, ours, None);
-    made.stroke_path(&round(0.5, 0.5, WIDTH - 1.0, height - 1.0, ROUND - 0.5)?, &white(0.16), &Stroke { width: 1.0, ..Default::default() }, ours, None);
     Some(made)
+}
+
+/// Over the picture in the small square: how loud it is while that changes, and under the mouse the way back to the card.
+fn square(on: &mut Pixmap, look: &Look, ours: Transform) {
+    let level = look.level.filter(|_| look.tunes);
+    if !look.inside && level.is_none() { return }
+    let mut dark = Paint { anti_alias: true, ..Default::default() };
+    dark.set_color(Color::from_rgba8(0, 0, 0, 110));
+    if let Some(all) = round(0.0, 0.0, SIDE, SIDE, ROUND) { on.fill_path(&all, &dark, FillRule::Winding, ours, None) }
+    key(on, look, Part::Home, (SIDE / 2.0 - 17.0, SIDE / 2.0 - 17.0, 34.0, 34.0), ours);
+    let Some(level) = level else { return };
+    let (x, y, w) = (14.0, SIDE - 17.0, SIDE - 28.0);
+    for (part, light) in [(1.0, 0.3), (level, 0.95)] {
+        if let Some(bar) = round(x, y, (w * part).max(4.0), 4.0, 2.0) { on.fill_path(&bar, &white(light), FillRule::Winding, ours, None) }
+    }
 }
 
 /// Three bars that move with the music, and under the mouse the cross.
@@ -276,11 +317,11 @@ fn key(on: &mut Pixmap, look: &Look, part: Part, (x, y, w, h): Place, ours: Tran
     let (cx, cy) = (x + w / 2.0, y + h / 2.0);
     if matches!(part, Part::Art | Part::Close | Part::Bar) { return }
     // Without a video there is nothing to make larger.
-    let off = part == Part::Size && !look.video;
+    let off = part == Part::Size && !look.video || part == Part::Volume && look.level.is_none();
     if look.over == Some(part) && !off && let Some(back) = round(x, y, w, h, w) {
         on.fill_path(&back, &white(0.14), FillRule::Winding, ours, None);
     }
-    let paint = white(if off { 0.28 } else if matches!(part, Part::Size | Part::Home) { 0.78 } else { 1.0 });
+    let paint = white(if off { 0.28 } else if matches!(part, Part::Small | Part::Size | Part::Volume | Part::Home) { 0.78 } else { 1.0 });
     let thin = Stroke { width: 1.6, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
     let arrow = |x: f32, r: f32, way: f32| [(x - way * r * 0.9, cy - r), (x + way * r * 0.9, cy), (x - way * r * 0.9, cy + r)];
     let shape = match part {
@@ -300,6 +341,30 @@ fn key(on: &mut Pixmap, look: &Look, part: Part, (x, y, w, h): Place, ours: Tran
             } else {
                 lines(&[&arrow(cx - way * 5.5, 7.0, way), &arrow(cx + way * 6.5, 7.0, way)], true)
             }
+        }
+        Part::Small => {
+            // Into the corner.
+            if let Some(frame) = round(cx - 8.0, cy - 6.5, 16.0, 13.0, 2.0) { on.stroke_path(&frame, &paint, &thin, ours, None) }
+            if let Some(corner) = round(cx, cy, 5.5, 4.0, 0.8) { on.fill_path(&corner, &paint, FillRule::Winding, ours, None) }
+            None
+        }
+        Part::Volume => {
+            let level = look.level.unwrap_or(1.0);
+            let speaker = [(cx - 8.0, cy - 2.5), (cx - 5.0, cy - 2.5), (cx - 1.0, cy - 6.0), (cx - 1.0, cy + 6.0), (cx - 5.0, cy + 2.5), (cx - 8.0, cy + 2.5)];
+            if let Some(speaker) = lines(&[&speaker], true) { on.fill_path(&speaker, &paint, FillRule::Winding, ours, None) }
+            if level <= 0.0 {
+                let cross = lines(&[&[(cx + 2.5, cy - 2.5), (cx + 7.5, cy + 2.5)], &[(cx + 7.5, cy - 2.5), (cx + 2.5, cy + 2.5)]], false);
+                if let Some(cross) = cross { on.stroke_path(&cross, &paint, &thin, ours, None) }
+            }
+            // Its waves, more of them when it is louder.
+            for (x, r, from) in [(1.8, 2.8, 0.0), (4.4, 5.6, 0.5)] {
+                if level <= from { continue }
+                let mut wave = PathBuilder::new();
+                wave.move_to(cx + x, cy - r);
+                wave.quad_to(cx + x + r * 0.9, cy, cx + x, cy + r);
+                if let Some(wave) = wave.finish() { on.stroke_path(&wave, &paint, &thin, ours, None) }
+            }
+            None
         }
         Part::Size => {
             if let Some(frame) = round(cx - 8.0, cy - 6.5, 16.0, 11.0, 2.0) { on.stroke_path(&frame, &paint, &thin, ours, None) }

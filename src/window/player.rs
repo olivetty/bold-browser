@@ -13,13 +13,16 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{mini, tab, with};
+use super::{mini, session, tab, with};
 use crate::devtools;
 use crate::glue::{on_ui, on_ui_after};
 
-/// Between two pictures of the video, and between two looks at one that does not move.
-const STEP: i64 = 66;
+/// From one picture of the video to the next, and between two looks at one that does not move.
+const STEP: i64 = 33;
 const STILL: i64 = 500;
+/// How long the card is there before the page brings a smaller video: not for a glance at another window.
+/// And how often it is told again, as the next video starts as large as ever.
+const FIT: i64 = 8000;
 
 #[derive(Default)]
 struct Line {
@@ -29,6 +32,8 @@ struct Line {
     /// How wide the card wants its pictures, 0 for none; and how many times it has changed its mind.
     width: u32,
     asks: u32,
+    /// The tab whose video was made smaller.
+    fitted: Option<u32>,
 }
 
 thread_local!(static LINE: RefCell<Line> = RefCell::default());
@@ -78,7 +83,7 @@ pub fn tell() {
     let now = with(|s| {
         let front = s.tabs.get(s.front).map(|t| t.id);
         let left = s.tabs.iter().any(|t| t.plays && Some(t.id) != front);
-        json!({ "on": !s.no_mini, "away": s.hidden || left || s.active.is_none() })
+        json!({ "on": !s.no_mini, "away": s.hidden || left || s.active.is_none(), "small": s.small })
     });
     LINE.with_borrow_mut(|l| {
         if l.told == now { return }
@@ -95,7 +100,22 @@ fn told(said: &Value) {
                 (l.asks, std::mem::replace(&mut l.width, width))
             });
             // The card is there, and shows the video if there is one.
-            if width > 0 { watch(asks, had == 0) }
+            if width > 0 {
+                watch(asks, had == 0);
+                on_ui_after(FIT, move || fit(asks));
+            } else if let Some(id) = LINE.with_borrow_mut(|l| l.fitted.take()) {
+                mini::fit(id, false);
+            }
+        }
+        // For a page that gives no picture, Chromium tells the desktop its own logo.
+        "look" => if let Some(id) = mini::heard() {
+            mini::ask(id, |said| send(json!({ "art": said["art"], "level": said["level"], "hushed": said["hushed"] })));
+        },
+        "tune" => if let Some(id) = mini::heard() { mini::tune(id, said["level"].as_f64().unwrap_or(1.0), said["hushed"] == true) },
+        "small" => {
+            with(|s| s.small = !s.small);
+            session::save_soon();
+            tell();
         }
         "quit" => mini::quit(),
         what => mini::told(what),
@@ -117,6 +137,13 @@ const DRAW: &str = "return (() => {
         try { pen.drawImage(film, 0, 0, width, height); return canvas.toDataURL('image/jpeg', 0.8); } catch { return false; }
     };
 })()";
+
+fn fit(asks: u32) {
+    let Some(id) = mini::heard().filter(|_| is_current(asks)) else { return };
+    LINE.with_borrow_mut(|l| l.fitted = Some(id));
+    mini::fit(id, true);
+    on_ui_after(FIT, move || fit(asks));
+}
 
 fn is_current(asks: u32) -> bool {
     LINE.with_borrow(|l| l.asks == asks && l.width > 0)
@@ -140,11 +167,7 @@ fn watch(asks: u32, look: bool) {
         });
     };
     if !look { return begin() }
-    mini::ask(id, move |said| {
-        // For a page that gives none, Chromium tells the desktop its own logo.
-        send(json!({ "art": said["art"] }));
-        if is_current(asks) { begin() }
-    });
+    mini::ask(id, move |_| if is_current(asks) { begin() });
 }
 
 fn step(asks: u32, id: u32, browser: i32, frame: Option<String>, draws: String, first: bool) {
@@ -153,7 +176,7 @@ fn step(asks: u32, id: u32, browser: i32, frame: Option<String>, draws: String, 
     }
     let width = LINE.with_borrow(|l| l.width);
     let params = json!({ "objectId": draws, "functionDeclaration": "function (width, again) { return this(width, again); }", "arguments": [{ "value": width }, { "value": first }], "returnByValue": true });
-    let to = frame.clone();
+    let (to, began) = (frame.clone(), Instant::now());
     devtools::send_to(browser, to.as_deref(), "Runtime.callFunctionOn", params, move |answer| {
         let drawn = answer.map(|mut a| a["result"]["value"].take()).unwrap_or(json!(false));
         on_ui(move || {
@@ -165,7 +188,9 @@ fn step(asks: u32, id: u32, browser: i32, frame: Option<String>, draws: String, 
                 // The page may have changed its video for another.
                 return on_ui_after(3000, move || if is_current(asks) { watch(asks, true) });
             }
-            on_ui_after(if picture.is_some() { STEP } else { STILL }, move || step(asks, id, browser, frame, draws, false));
+            // What drawing took is part of the step, or the video would limp.
+            let rest = if picture.is_some() { (STEP - began.elapsed().as_millis() as i64).max(1) } else { STILL };
+            on_ui_after(rest, move || step(asks, id, browser, frame, draws, false));
         });
     });
 }

@@ -88,8 +88,10 @@ any site, and always in the same place.
 
 | | |
 |---|---|
+| Small square | only a small square with the picture, when you just listen. A click on it brings the card back |
 | Screen | the video larger, in the card, and small again |
 | Back, play, forward | the song before and after, or ten seconds where a site has none |
+| Speaker | silence, and sound again; with the mouse over it, the bar is the volume. The wheel anywhere over the card does the same |
 | Arrows, or the picture | back to the page that plays |
 | Cross, under the mouse | stop |
 

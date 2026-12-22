@@ -53,6 +53,8 @@ struct Shell {
     size: WindowSize,
     /// What plays ends with the window, as the person chose.
     no_mini: bool,
+    /// The card is only a small square.
+    small: bool,
     /// Closed by the person, while something still plays; and how many times that was.
     hidden: bool,
     hides: u32,
