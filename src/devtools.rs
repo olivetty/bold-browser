@@ -13,11 +13,15 @@ use serde_json::{Value, json};
 use crate::glue::on_ui;
 
 type Answer = Result<Value, String>;
+/// Who has answered, and what: the page itself is `None`, a frame of it from another site is its session.
+type Answers = Vec<(Option<String>, Value)>;
 type Waiting = Arc<Mutex<HashMap<i32, Box<dyn FnOnce(Answer) + Send>>>>;
 
 struct Line {
     host: BrowserHost,
     waiting: Waiting,
+    /// The sessions of its frames from other sites, which run in processes of their own.
+    frames: Arc<Mutex<Vec<String>>>,
     _observer: Option<Registration>,
 }
 
@@ -31,12 +35,22 @@ static NEXT: AtomicI32 = AtomicI32::new(1);
 wrap_dev_tools_message_observer! {
     struct Observer {
         waiting: Waiting,
+        frames: Arc<Mutex<Vec<String>>>,
     }
     impl DevToolsMessageObserver {
-        fn on_dev_tools_method_result(&self, _browser: Option<&mut Browser>, id: i32, success: i32, result: Option<&[u8]>) {
-            let Some(then) = self.waiting.lock().unwrap().remove(&id) else { return };
-            let value: Value = serde_json::from_slice(result.unwrap_or(b"{}")).unwrap_or(Value::Null);
-            then(if success != 0 { Ok(value) } else { Err(value["message"].as_str().unwrap_or("the page refused").into()) });
+        // The whole message: CEF's own reading of it stumbles over the name of a session.
+        fn on_dev_tools_message(&self, _browser: Option<&mut Browser>, message: Option<&[u8]>) -> i32 {
+            let Ok(mut said) = serde_json::from_slice::<Value>(message.unwrap_or_default()) else { return 1 };
+            if let Some(id) = said["id"].as_i64() {
+                let Some(then) = self.waiting.lock().unwrap().remove(&(id as i32)) else { return 1 };
+                let error = said.get("error").map(|e| e["message"].as_str().unwrap_or("the page refused").to_string());
+                then(error.map_or_else(|| Ok(said["result"].take()), Err));
+            } else if said["method"] == "Target.attachedToTarget" && said["params"]["targetInfo"]["type"] == "iframe"
+                && let Some(session) = said["params"]["sessionId"].as_str()
+            {
+                self.frames.lock().unwrap().push(session.into());
+            }
+            1
         }
     }
 }
@@ -45,8 +59,9 @@ wrap_dev_tools_message_observer! {
 pub fn attach(browser: &Browser) {
     let Some(host) = browser.host() else { return };
     let waiting = Waiting::default();
-    let _observer = host.add_dev_tools_message_observer(Some(&mut Observer::new(waiting.clone())));
-    LINES.with_borrow_mut(|l| l.insert(browser.identifier(), Line { host, waiting, _observer }));
+    let frames = Arc::<Mutex<Vec<String>>>::default();
+    let _observer = host.add_dev_tools_message_observer(Some(&mut Observer::new(waiting.clone(), frames.clone())));
+    LINES.with_borrow_mut(|l| l.insert(browser.identifier(), Line { host, waiting, frames, _observer }));
 }
 
 /// The browser is gone: whoever waits is told.
@@ -59,15 +74,55 @@ pub fn detach(browser: i32) {
 
 /// Calls a method and hands its answer to `then`. On the UI thread.
 pub fn send(browser: i32, method: &str, params: Value, then: impl FnOnce(Answer) + Send + 'static) {
+    send_to(browser, None, method, params, then);
+}
+
+/// The same, to a frame that `everywhere` has named.
+pub fn send_to(browser: i32, frame: Option<&str>, method: &str, params: Value, then: impl FnOnce(Answer) + Send + 'static) {
     let line = LINES.with_borrow(|l| l.get(&browser).map(|l| (l.host.clone(), l.waiting.clone())));
     let Some((host, waiting)) = line else { return then(Err("the page is closed".into())) };
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     waiting.lock().unwrap().insert(id, Box::new(then));
-    let message = json!({ "id": id, "method": method, "params": params }).to_string();
+    let mut message = json!({ "id": id, "method": method, "params": params });
+    if let Some(frame) = frame {
+        message["sessionId"] = frame.into();
+    }
+    let message = message.to_string();
     if host.send_dev_tools_message(Some(message.as_bytes())) == 0 {
         let then = waiting.lock().unwrap().remove(&id);
         if let Some(then) = then { then(Err("the page does not answer".into())) }
     }
+}
+
+/// Runs a script in the page and in its frames from other sites, and hands over what each has answered, the page first.
+/// On the UI thread.
+pub fn everywhere(browser: i32, script: &str, then: impl FnOnce(Answers) + Send + 'static) {
+    let params = json!({ "expression": script, "awaitPromise": true, "returnByValue": true });
+    // Those that are there already are named before this is answered.
+    send(browser, "Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true }), move |_| {
+        on_ui(move || {
+            let frames = LINES.with_borrow(|l| l.get(&browser).map(|l| l.frames.clone())).unwrap_or_default();
+            let mut asked = vec![None];
+            asked.extend(frames.lock().unwrap().iter().cloned().map(Some));
+            let answers = Arc::new(Mutex::new((asked.len(), Answers::new(), Some(then))));
+            for frame in asked {
+                let (answers, frames, who) = (answers.clone(), frames.clone(), frame.clone());
+                send_to(browser, who.as_deref(), "Runtime.evaluate", params.clone(), move |answer| {
+                    // It has left the page.
+                    if let (Some(gone), Err(_)) = (&frame, &answer) { frames.lock().unwrap().retain(|f| f != gone) }
+                    let mut all = answers.lock().unwrap();
+                    all.0 -= 1;
+                    let said = answer.unwrap_or_default()["result"]["value"].take();
+                    if frame.is_none() { all.1.insert(0, (frame, said)) } else { all.1.push((frame, said)) }
+                    if all.0 == 0 && let Some(then) = all.2.take() {
+                        let said = std::mem::take(&mut all.1);
+                        drop(all);
+                        then(said);
+                    }
+                });
+            }
+        });
+    });
 }
 
 /// Calls a method and waits for its answer. Never from the UI thread.

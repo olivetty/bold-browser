@@ -8,12 +8,17 @@
 
 mod commands;
 mod events;
+mod mini;
+mod player;
+mod popup;
 mod session;
 mod stats;
 mod tabs;
 
 pub use commands::command;
 pub use events::*;
+pub use mini::{is_on as mini_is_on, quit};
+pub use popup::popup_titled;
 pub use tabs::{open, shared, used};
 
 use std::cell::RefCell;
@@ -23,7 +28,7 @@ use serde_json::{Value, json};
 
 use crate::browser::{Role, client};
 use crate::glue::{lent, string};
-use crate::{agent, app, shields, theme};
+use crate::{agent, app, shields, theme, update};
 use tabs::Tab;
 
 const BAR_HEIGHT: i32 = 84;
@@ -46,6 +51,17 @@ struct Shell {
     fullscreen: bool,
     saving: bool,
     size: WindowSize,
+    /// What plays ends with the window, as the person chose.
+    no_mini: bool,
+    /// Closed by the person, while something still plays; and how many times that was.
+    hidden: bool,
+    hides: u32,
+    /// Which of lector's windows the person is in: 0 for this one, or the browser of a popup.
+    active: Option<i32>,
+    /// The tabs asked, as the window closes, whether they play.
+    asked: Vec<u32>,
+    /// It closes now, whatever plays.
+    closing: bool,
 }
 
 /// The window's own size, kept from one run to the next. Its place is the desktop's to choose.
@@ -86,10 +102,15 @@ pub fn show(url: Option<String>) {
     let window = with(|s| s.window.clone());
     match (window, url) {
         (Some(window), url) => {
+            let back = mini::unhide(&window);
+            // On Wayland a window may not come forward by itself, and a new one may: it is taken away and shown again.
+            if !back && window.is_active() == 0 { window.hide(); window.show(); }
             window.restore();
             window.activate();
-            if let Some(url) = url {
-                open(&url, true);
+            match url {
+                Some(url) => open(&url, true),
+                None if back => tabs::wake_front(),
+                None => {}
             }
         }
         (None, url) => {
@@ -132,13 +153,19 @@ fn paint() {
         let url = front.map(|t| t.url.clone()).unwrap_or_default();
         let title = front.map(|t| t.name()).unwrap_or_default();
         let shields = !shields::is_off(&url);
-        (s.window.clone(), title, json!({ "tabs": tabs, "front": s.front, "shields": shields, "site": shields::site(&url), "stats": stats::is_open() }))
+        (s.window.clone(), title, json!({ "tabs": tabs, "front": s.front, "shields": shields, "site": shields::site(&url), "stats": stats::is_open(), "update": update::ready() }))
     });
     tell_bar("draw", state);
     if let Some(window) = window {
         window.set_title(Some(&string(&if title.is_empty() { "lector".into() } else { format!("{title} – lector") })));
         session::save_soon();
+        player::tell();
     }
+}
+
+/// Draws the toolbar anew, if there is one.
+pub fn repaint() {
+    if is_open() { paint() }
 }
 
 wrap_browser_view_delegate! {
@@ -155,6 +182,12 @@ wrap_browser_view_delegate! {
         fn browser_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
         }
+        fn delegate_for_popup_browser_view(&self, _view: Option<&mut BrowserView>, _settings: Option<&BrowserSettings>, _client: Option<&mut Client>, _tools: i32) -> Option<BrowserViewDelegate> {
+            Some(Pane::new(600, false))
+        }
+        fn on_popup_browser_view_created(&self, _view: Option<&mut BrowserView>, new: Option<&mut BrowserView>, _tools: i32) -> i32 {
+            new.map(|v| popup::show(v)).is_some() as i32
+        }
     }
 }
 
@@ -167,6 +200,23 @@ wrap_panel_delegate! {
         }
     }
     impl PanelDelegate {}
+}
+
+/// The person has come to one of lector's windows, or left it.
+fn activated(which: i32, on: bool) {
+    with(|s| {
+        // From one to another, the news of the first may come last.
+        if on { s.active = Some(which) } else if s.active == Some(which) { s.active = None }
+    });
+    player::tell();
+}
+
+/// The name of data/lector.desktop, which ties a window to its icon.
+fn named(properties: Option<&mut LinuxWindowProperties>) -> i32 {
+    if let Some(p) = properties {
+        (p.wayland_app_id, p.wm_class_class, p.wm_class_name) = (lent("lector"), lent("lector"), lent("lector"));
+    }
+    1
 }
 
 wrap_window_delegate! {
@@ -200,6 +250,7 @@ wrap_window_delegate! {
                 window.set_window_app_icon(Some(&mut icon.clone()));
             }
             commands::set_keys(window);
+            player::start();
             with(|s| (s.window, s.bar, s.content, s.size) = (Some(window.clone()), Some(bar), Some(content), self.size));
             window.show();
             session::restore();
@@ -213,7 +264,10 @@ wrap_window_delegate! {
             commands::key(id)
         }
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
-            if active != 0 { theme::follow() }
+            if active != 0 {
+                theme::follow();
+            }
+            activated(0, active != 0);
         }
         fn initial_show_state(&self, _window: Option<&mut Window>) -> ShowState {
             if self.size.maximized { ShowState::MAXIMIZED } else { ShowState::NORMAL }
@@ -243,11 +297,12 @@ wrap_window_delegate! {
             1
         }
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
-            1
+            mini::may_close() as i32
         }
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
             session::save();
             if stats::is_open() { stats::toggle() }
+            player::stop();
             let old = with(std::mem::take);
             drop(old);
             // An agent may still be reading: then lector stays, without a window.
@@ -257,11 +312,7 @@ wrap_window_delegate! {
             RuntimeStyle::ALLOY
         }
         fn linux_window_properties(&self, _window: Option<&mut Window>, properties: Option<&mut LinuxWindowProperties>) -> i32 {
-            // The name of data/lector.desktop, which ties the window to its icon.
-            if let Some(p) = properties {
-                (p.wayland_app_id, p.wm_class_class, p.wm_class_name) = (lent("lector"), lent("lector"), lent("lector"));
-            }
-            1
+            named(properties)
         }
     }
 }

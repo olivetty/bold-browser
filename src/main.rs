@@ -14,6 +14,7 @@ mod paths;
 mod quiet;
 mod shields;
 mod theme;
+mod update;
 mod window;
 
 use std::os::unix::net::UnixStream;
@@ -23,6 +24,7 @@ use std::{env, fs};
 use serde_json::json;
 
 const HELP: &str = "lector [ADDRESS]            open the window, or a tab in the one that is open
+lector --close              close the window, and what plays without it
 lector --mcp                serve an agent over MCP, on standard input and output
         --allow-private     and let it open addresses on this computer and its network
 lector --read ADDRESS       print a page as Markdown
@@ -48,13 +50,16 @@ fn main() -> ExitCode {
         println!("{HELP}");
         Ok(())
     } else if has("--version") {
-        println!("lector {}", env!("CARGO_PKG_VERSION"));
+        println!("lector {}", update::version());
+        Ok(())
+    } else if has("--close") {
+        mcp::say(&json!({ "hello": "close" }));
         Ok(())
     } else if has("--mcp") {
         mcp::pipe(&json!({ "hello": "mcp", "allow_private": has("--allow-private") }))
     } else if has("--read") {
         match word {
-            Some(url) => mcp::pipe(&json!({ "hello": "read", "url": address::typed(&url) })),
+            Some(url) => mcp::read(&json!({ "hello": "read", "url": address::typed(&url) })),
             None => Err("--read needs an address".into()),
         }
     } else {

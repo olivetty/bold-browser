@@ -19,6 +19,8 @@ And for agents, the web as Markdown.
 
 - **Light.** Only the tab in front runs. A tab you leave goes to sleep at once, and comes back where it was; one that
   plays sound, or holds text you have not sent, stays awake.
+- **Plays on.** Close or minimize the window while something plays, go to another tab or another program: it plays on, in a
+  small card in the corner, with the video in it, and an icon with a menu in the top bar.
 - **Quiet.** Ads and trackers are blocked, YouTube's video ads too. The browser itself sends no statistics and has no account.
 - **Fast.** With our own build of Chromium, as fast as Chrome.
 - **Made for agents too.** An agent gets a page as Markdown, in few tokens, and most often without running a browser at
@@ -37,7 +39,21 @@ Of 15 well-known sites, an agent read 11 without a browser, in about a second or
 
 ## Install
 
-lector runs on Linux; it is made and tested on Ubuntu. You need Rust, CMake and Ninja.
+lector runs on Linux: Ubuntu 22.04 and newer, and what is made from it, on 64-bit Intel and AMD computers.
+
+1. Download `lector.deb` from [the latest release](https://github.com/olivetty/lector/releases/latest).
+2. Open it, or run `sudo apt install ./lector.deb`.
+
+That is once. After that lector updates itself: it downloads a new version while you work, only the files that have changed,
+and a green **Update** button starts it, with your tabs as they were. If you do not press it, the next start does. A new version
+that fails to start is given up at once, and the one before it opens in its place.
+
+To remove it: `sudo apt remove lector-browser`, and the folder `~/.local/lib/lector`, where updates come. Your profile is in
+`~/.local/share/lector`.
+
+### Build it yourself
+
+You need Rust, CMake and Ninja.
 
 ```bash
 git clone https://github.com/olivetty/lector.git
@@ -46,7 +62,7 @@ tools/install.sh
 ```
 
 It builds lector, downloads Chromium ([CEF](https://github.com/chromiumembedded/cef)), and installs both for your user, with an icon. On
-Ubuntu it asks for your password once, for the permission that Chromium's sandbox needs. Run it again to update.
+Ubuntu it asks for your password once, for the permission that Chromium's sandbox needs.
 
 ### Two Chromiums
 
@@ -61,14 +77,36 @@ tools/chromium.sh ~/chromium
 CEF_PATH=~/chromium/cef tools/install.sh
 ```
 
-H.264 and AAC are patented: build them for yourself, and ask before giving them to others.
+The package has the second one. H.264 and AAC are patented: before you give a build of your own to others, look at what
+their licences ask.
+
+## What plays, in the corner
+
+Leave a page that plays aloud, for another tab, another program, or by minimizing or closing the window, and a card comes in
+the corner of the screen: the video, small and playing, or the picture of the song; the title, the time, and the buttons. It is there on
+any site, and always in the same place.
+
+| | |
+|---|---|
+| Screen | the video larger, in the card, and small again |
+| Back, play, forward | the song before and after, or ten seconds where a site has none |
+| Arrows, or the picture | back to the page that plays |
+| Cross, under the mouse | stop |
+
+The icon in the top bar has a menu: what plays, pause, the next one, close. On GNOME it needs the extension for such icons,
+which Ubuntu has.
+
+With the window closed, lector ends when you close the card, or after five minutes of silence. `Ctrl` + `Q` and `lector --close` end it whatever
+plays, and so does closing the window once you turn off *Keep playing when I leave*, with a right click on the toolbar.
+
+Tried on GNOME 50, with nothing to install or to turn on. The card needs X11 or XWayland, which nearly every desktop has.
 
 ## For agents
 
 lector speaks [MCP](https://modelcontextprotocol.io). In Claude Code:
 
 ```bash
-claude mcp add lector -- ~/.local/bin/lector --mcp
+claude mcp add lector -- lector --mcp
 ```
 
 | Tool | What it does |
@@ -92,7 +130,8 @@ By itself, lector contacts only:
 
 - EasyList and uBlock Origin, once a day, for the lists of what to block;
 - Google's servers for Chromium's updates, which bring the lists of revoked certificates;
-- the same servers, once, for a spelling dictionary.
+- the same servers, once, for a spelling dictionary;
+- GitHub, a few times a day, for a new version of lector. It is taken only if it is signed with our key.
 
 There is no Google account in the browser, and no usage statistics. Reports that sites ask browsers for, word of your clicks
 (`<a ping>`) and the shapes of the forms you meet, which Chromium sends to Google, are turned off. `tests/quiet.py` watches
@@ -112,7 +151,6 @@ the traffic, to keep it so.
 - No Widevine: Netflix and Spotify do not play.
 - No extensions, no sync, no saved passwords, no history or bookmarks yet.
 - No warning of dangerous sites: Google's service for that needs a key that lector has not.
-- Chromium does not update itself: new versions come when you build again.
 - Linux only, for now.
 
 ## More

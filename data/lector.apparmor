@@ -3,7 +3,6 @@
 abi <abi/4.0>,
 include <tunables/global>
 
-profile lector @LIB@/lector flags=(unconfined) {
+profile lector /{usr/lib,home/*/.local/lib,root/.local/lib}/lector/versions/*/lector flags=(unconfined) {
   userns,
-  @{exec_path} mr,
 }

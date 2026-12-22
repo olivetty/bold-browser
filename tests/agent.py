@@ -1,5 +1,6 @@
 """An agent's work through `lector --mcp`, against a small site of ours: python3 tests/agent.py"""
 import json
+import os
 import re
 import subprocess
 import time
@@ -134,6 +135,18 @@ for m in many:
     m.end()
 check("which ends with the last", until(lambda: not running(folder3), 10), running(folder3))
 check("as the first did", not running(folder), running(folder))
+
+# lector ends under an agent, as when it is updated: the agent's pipe finds the next one, and introduces it again.
+folder4, env4 = home()
+d = Agent(env4, "--allow-private")
+d.call("read", url=base + "/other")
+old = running(folder4)
+os.kill(old[0], 9)
+said = d.ask("tools/call", name="read", arguments={"url": base + "/other"})
+check("an agent outlives its lector", "result" in said or "started anew" in said["error"]["message"], said)
+check("and reads on", "# Other" in (said := d.call("read", url=base + "/other")), said)
+check("with a new one", running(folder4) and running(folder4) != old, (old, running(folder4)))
+d.end()
 
 # CEF writes this when a page that showed a dialog closes; nothing is wrong.
 log = [l for l in (folder / "log").read_text().splitlines() if l.strip() and "Default dialog implementation" not in l]

@@ -145,7 +145,7 @@ pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
         std::process::exit(code);
     }
     if !sandbox_works() {
-        return Err("Ubuntu does not let lector build its sandbox yet. Run once: tools/install.sh, and the sudo command it prints".into());
+        return Err("Ubuntu does not let lector build its sandbox: install it again, which asks for that permission".into());
     }
     let Some(_lock) = only(told)? else { return Ok(()) };
     let profile = paths::profile();

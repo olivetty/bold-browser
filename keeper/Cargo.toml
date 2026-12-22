@@ -1,0 +1,15 @@
+[package]
+name = "lector-keeper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Starts the best version of lector there is, and brings new ones"
+
+[dependencies]
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+zstd = { version = "0.13", default-features = false, features = ["zstdmt"] }

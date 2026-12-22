@@ -2,3 +2,4 @@
 # Saved pages belong to their sites: only the ones written here go in git.
 /testdata/*
 !/testdata/trap.html
+/dist/

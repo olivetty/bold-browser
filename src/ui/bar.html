@@ -18,7 +18,7 @@
   #window { display: flex; flex: none; margin-left: auto; padding: 0 6px 6px 40px; }
   #window button { width: 34px; height: 28px; }
   #window svg { width: 12px; height: 12px; stroke-width: 1.4; }
-  #window [data-do=quit]:hover { background: #d9363e; color: #fff; }
+  #window [data-do=close-window]:hover { background: #d9363e; color: #fff; }
   .tab { display: flex; align-items: center; gap: 8px; flex: 0 1 220px; width: 220px; min-width: 36px; height: 34px; padding: 0 6px 0 11px; border-radius: 9px 9px 0 0; color: var(--dim); overflow: hidden; }
   .tab:hover { background: var(--hover); }
   .tab.front { background: var(--bar); color: var(--text); min-width: 120px; }
@@ -53,11 +53,13 @@
   #stats.open { display: flex; }
   #stats b { color: var(--text); font-weight: 600; }
   #stats button { margin-left: auto; padding: 0 10px; height: 24px; }
+  #update { display: none; padding: 0 12px; border-radius: 16px; background: #1f9d63; color: #fff; }
+  #update.on { display: block; }
   #reader { padding: 0 11px; border: 1px solid light-dark(#0002, #fff2); border-radius: 16px; }
   #reader.on { background: var(--accent); color: var(--bar); border-color: transparent; }
 </style>
 <div id="strip"><div id="tabs" role="tablist"></div><button id="new" title="New tab (Ctrl+T)"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-  <div id="window"><button data-do="minimize" title="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><button data-do="maximize" title="Maximize"><svg viewBox="0 0 12 12"><path id="square" d="M2 2h8v8H2z"/></svg></button><button data-do="quit" title="Close the window"><svg viewBox="0 0 12 12"><path d="m2 2 8 8M10 2l-8 8"/></svg></button></div></div>
+  <div id="window"><button data-do="minimize" title="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><button data-do="maximize" title="Maximize"><svg viewBox="0 0 12 12"><path id="square" d="M2 2h8v8H2z"/></svg></button><button data-do="close-window" title="Close the window"><svg viewBox="0 0 12 12"><path d="m2 2 8 8M10 2l-8 8"/></svg></button></div></div>
 <div id="row">
   <button data-do="back" title="Back (Alt+Left)"><svg viewBox="0 0 16 16"><path d="M13 8H3M7.5 3.5 3 8l4.5 4.5"/></svg></button>
   <button data-do="forward" title="Forward (Alt+Right)"><svg viewBox="0 0 16 16"><path d="M3 8h10M8.5 3.5 13 8l-4.5 4.5"/></svg></button>
@@ -65,6 +67,7 @@
   <div id="field"><input id="address" aria-label="Address" placeholder="Search or type an address" spellcheck="false" autocomplete="off"><span id="said" role="status"></span></div>
   <div id="find"><input id="word" aria-label="Find in page" placeholder="Find" spellcheck="false"><span id="count"></span>
     <button id="up" title="Previous"><svg viewBox="0 0 16 16"><path d="m4 10 4-4 4 4"/></svg></button><button id="down" title="Next"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button><button id="done" title="Close (Esc)"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button></div>
+  <button id="update" data-do="update">Update</button>
   <button id="gauge" data-do="stats" title="Measurements (F12)"><svg viewBox="0 0 16 16"><path d="M3 13V9M8 13V3M13 13V6.500"/></svg></button>
   <button id="shields" data-do="shields"><svg viewBox="0 0 16 16"><path d="M8 1.8 13.2 3.600v4.200c0 3.1-2.2 5.4-5.2 6.4-3-1-5.2-3.3-5.2-6.400V3.600z"/></svg></button>
   <button id="share" data-do="share"><svg viewBox="0 0 16 16"><rect x="3" y="5.5" width="10" height="7.5" rx="2"/><path d="M8 5.500V2.800M6 9v.8M10 9v.8"/></svg></button>
@@ -117,6 +120,8 @@
     for (const [id, on] of [['reader', front?.reader], ['share', front?.shared], ['shields', state.shields]]) { $(id).classList.toggle('on', !!on); $(id).setAttribute('aria-pressed', !!on); $(id).disabled = !front?.url; }
     $('stats').classList.toggle('open', state.stats);
     $('gauge').classList.toggle('on', state.stats);
+    $('update').classList.toggle('on', !!state.update);
+    $('update').title = `lector ${state.update} is here. Click to start it now, with the same tabs; or it starts the next time you open lector`;
     $('share').disabled ||= !!front?.reader;
     $('share').title = front?.shared ? `Agents can use this tab: click to stop${front.used ? `. The last one ${front.used}` : ''}` : 'Let agents use this tab, signed in as you';
     $('shields').title = state.shields ? `Ads and trackers are blocked on ${state.site}: click to allow` : `Ads and trackers are allowed on ${state.site}: click to block`;
@@ -154,5 +159,4 @@
   $('up').onclick = () => again(true);
   $('down').onclick = () => again(false);
   $('done').onclick = closeFind;
-  oncontextmenu = e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); };
 </script>

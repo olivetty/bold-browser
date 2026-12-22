@@ -1,8 +1,16 @@
-[package]
-name = "lector"
-version = "0.2.0"
+[workspace]
+members = ["card", "keeper"]
+
+[workspace.package]
+version = "0.3.0"
 edition = "2024"
 license = "AGPL-3.0-only"
+
+[package]
+name = "lector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 description = "A light browser on Chromium: tabs that sleep for people, pages as Markdown for agents"
 repository = "https://github.com/olivetty/lector"
 

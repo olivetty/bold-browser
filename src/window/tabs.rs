@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 use cef::*;
 use serde_json::{Value, json};
 
-use super::{READER, front, ours, paint, tab, tell, tell_bar, view, with};
+use super::{READER, front, mini, ours, paint, tab, tell, tell_bar, view, with};
 use crate::browser::Role;
 use crate::glue::{on_ui, on_ui_after, owned, string};
-use crate::{agent, devtools};
+use crate::agent;
 
 #[derive(Clone, Default)]
 pub struct Tab {
@@ -32,6 +32,10 @@ pub struct Tab {
     pub used: Option<(String, Instant)>,
     /// Awake although another tab is in front: it plays, or holds text that would be lost.
     pub kept: bool,
+    /// It plays aloud, though left.
+    pub plays: bool,
+    /// The frame that has its video, `None` for the page itself, if it has one.
+    pub film: Option<Option<String>>,
     pub view: Option<BrowserView>,
     pub browser: i32,
     /// Where the page was scrolled to, until it is there again.
@@ -58,7 +62,7 @@ impl Tab {
 
     /// The same tab with nothing running.
     pub fn asleep(&self) -> Tab {
-        Tab { view: None, browser: 0, loading: false, back: false, forward: false, kept: false, shared: false, used: None, ..self.clone() }
+        Tab { view: None, browser: 0, loading: false, back: false, forward: false, kept: false, plays: false, film: None, shared: false, used: None, ..self.clone() }
     }
 }
 
@@ -111,7 +115,7 @@ pub fn wake_front() {
             window.layout();
         }
     }
-    if let Some(view) = tab(id, |t| { t.kept = false; t.view.clone() }).flatten() {
+    if let Some(view) = tab(id, |t| { (t.kept, t.plays) = (false, false); t.view.clone() }).flatten() {
         let view = View::from(&view);
         view.set_visible(1);
         view.request_focus();
@@ -143,31 +147,23 @@ fn pages_before(view: &BrowserView) -> Vec<String> {
 
 /// Puts a tab to sleep once its page has said where it was, or why it should stay awake: it plays something aloud,
 /// or holds text typed and not sent.
-fn leave(id: u32) {
-    const ASK: &str = "(() => {
-        const plays = [...document.querySelectorAll('video,audio')].some(m => !m.paused && !m.muted && m.volume > 0);
-        const typed = [...document.querySelectorAll('textarea,input:not([type]),input[type=text],input[type=email],input[type=tel],input[type=number],input[type=url]')]
-            .some(f => f.value !== f.defaultValue && f.value.length > 2 && f.checkVisibility?.());
-        return { x: scrollX, y: scrollY, busy: plays || typed || !!document.pictureInPictureElement };
-    })()";
-    let Some((browser, reader)) = tab(id, |t| (t.browser, t.reader)) else { return };
-    if reader {
+pub fn leave(id: u32) {
+    if tab(id, |t| t.reader) == Some(true) {
         return sleep(id);
     }
-    devtools::send(browser, "Runtime.evaluate", json!({ "expression": ASK, "returnByValue": true }), move |answer| {
-        let said = answer.unwrap_or_default()["result"]["value"].take();
-        tab(id, |t| {
-            t.kept = said["busy"] == true;
-            t.place = Some((said["x"].as_f64().unwrap_or(0.0), said["y"].as_f64().unwrap_or(0.0)));
-        });
-        on_ui(move || sleep(id));
+    mini::ask(id, move |said| {
+        // Back already, before the page had answered.
+        if front() == Some(id) { return }
+        tab(id, |t| mini::keep(t, &said, true));
+        sleep(id);
+        paint();
     });
     // A page that hangs does not get to stay.
-    on_ui_after(1500, move || sleep(id));
+    on_ui_after(2000, move || sleep(id));
 }
 
-fn sleep(id: u32) {
-    if front() == Some(id) {
+pub fn sleep(id: u32) {
+    if front() == Some(id) && !with(|s| s.hidden) {
         return;
     }
     let view = tab(id, |t| if t.kept { None } else { t.view.clone() }).flatten();
@@ -210,9 +206,7 @@ pub fn close(id: u32) {
         retire(view);
     }
     if left == 0 {
-        if let Some(window) = with(|s| s.window.clone()) {
-            window.close();
-        }
+        mini::quit();
     } else if was_front {
         show(at.min(left - 1));
     } else {

@@ -1,8 +1,11 @@
 //! The socket of the running lector: agents, and a second `lector` that hands its address over.
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::Shutdown;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::Mutex;
 use std::{fs, thread};
 
 use serde_json::Value;
@@ -32,6 +35,15 @@ pub fn listen() {
     });
 }
 
+/// The agents' connections, by the number of the file that each is served from.
+static AGENTS: Mutex<Vec<(RawFd, UnixStream)>> = Mutex::new(Vec::new());
+
+/// Lets the agents go, and hears no others: another lector takes this one's place, and their pipes wait for it.
+pub fn hang_up() {
+    let _ = fs::remove_file(paths::socket());
+    for (_, agent) in &*AGENTS.lock().unwrap_or_else(|e| e.into_inner()) { let _ = agent.shutdown(Shutdown::Both); }
+}
+
 /// The first line says who calls; the rest, for an agent, is MCP, a message a line.
 fn serve(stream: UnixStream) {
     let connected = Connected::new();
@@ -51,6 +63,10 @@ fn serve(stream: UnixStream) {
                 drop(connected);
             });
         }
+        Some("close") => on_ui(move || {
+            window::quit();
+            drop(connected);
+        }),
         Some("read") => {
             let said = match agent::open(hello["url"].as_str().unwrap_or_default(), false, true) {
                 Ok(o) => format!("Title: {}\nURL: {}\n\n{}", o.page.title, o.page.url, o.page.text),
@@ -59,6 +75,8 @@ fn serve(stream: UnixStream) {
             let _ = out.write_all(said.as_bytes());
         }
         Some("mcp") => {
+            let file = out.as_raw_fd();
+            AGENTS.lock().unwrap_or_else(|e| e.into_inner()).extend(out.try_clone().map(|s| (file, s)));
             let mut tools = Tools::new(hello["allow_private"] == true);
             while let Some(line) = next() {
                 if line.trim().is_empty() { continue }
@@ -68,6 +86,7 @@ fn serve(stream: UnixStream) {
                     break;
                 }
             }
+            AGENTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(of, _)| *of != file);
         }
         _ => {}
     }

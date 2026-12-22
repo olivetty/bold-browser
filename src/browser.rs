@@ -29,6 +29,7 @@ impl Role {
 
 const OPEN_LINK: i32 = 26500;
 const COPY_LINK: i32 = 26501;
+const MINI: i32 = 26502;
 const VIEW_SOURCE: i32 = 132;
 
 fn id(browser: Option<&mut Browser>) -> i32 {
@@ -120,8 +121,12 @@ wrap_load_handler! {
 wrap_display_handler! {
     struct Show { role: Role }
     impl DisplayHandler {
-        fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
-            if let Role::Page(tab) = self.role { window::titled(tab, text(title)) }
+        fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
+            match (self.role, browser) {
+                (Role::Page(tab), _) => window::titled(tab, text(title)),
+                (Role::Popup, Some(browser)) => window::popup_titled(browser, &text(title)),
+                _ => {}
+            }
         }
         fn on_address_change(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, url: Option<&CefString>) {
             if let Role::Page(tab) = self.role && frame.is_some_and(|f| f.is_main() != 0) { window::moved(tab, text(url)) }
@@ -205,6 +210,12 @@ wrap_context_menu_handler! {
         fn on_before_context_menu(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
             let (Some(params), Some(model)) = (params, model) else { return };
             model.remove(VIEW_SOURCE);
+            // The toolbar: its fields keep the usual menu, the rest has what lector lets one choose.
+            if self.role == Role::Bar && params.is_editable() == 0 {
+                model.clear();
+                model.add_check_item(MINI, Some(&string("Keep playing when I leave")));
+                model.set_checked(MINI, window::mini_is_on() as i32);
+            }
             if !owned(params.link_url()).is_empty() {
                 model.insert_item_at(0, OPEN_LINK, Some(&string("Open link in new tab")));
                 model.insert_item_at(1, COPY_LINK, Some(&string("Copy link address")));
@@ -214,6 +225,7 @@ wrap_context_menu_handler! {
         fn on_context_menu_command(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, command: i32, _flags: EventFlags) -> i32 {
             let link = params.map(|p| owned(p.link_url())).unwrap_or_default();
             match command {
+                MINI => on_ui(|| window::command(&serde_json::json!({ "do": "mini" }))),
                 OPEN_LINK => on_ui(move || window::open(&link, false)),
                 COPY_LINK => {
                     let code = format!("addEventListener('copy',e=>{{e.clipboardData.setData('text/plain',{});e.preventDefault();e.stopImmediatePropagation()}},{{capture:true,once:true}});document.execCommand('copy')", serde_json::Value::from(link));

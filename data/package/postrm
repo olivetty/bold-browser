@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    if [ -e /etc/apparmor.d/lector ]; then
+        [ ! -d /sys/kernel/security/apparmor ] || ! command -v apparmor_parser > /dev/null || apparmor_parser -R /etc/apparmor.d/lector || true
+        rm -f /etc/apparmor.d/lector
+    fi
+fi

@@ -7,8 +7,8 @@ mod pipe;
 mod server;
 mod tools;
 
-pub use pipe::{pipe, say};
-pub use server::listen;
+pub use pipe::{pipe, read, say};
+pub use server::{hang_up, listen};
 
 use serde_json::{Value, json};
 use tools::Tools;
@@ -33,7 +33,7 @@ fn answer(tools: &mut Tools, line: &str) -> Option<Value> {
             let version = VERSIONS.iter().find(|v| **v == asked).unwrap_or(&VERSIONS[0]);
             Ok(json!({
                 "protocolVersion": version, "capabilities": { "tools": {} }, "instructions": ABOUT,
-                "serverInfo": { "name": "lector", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "lector", "version": crate::update::version() },
             }))
         }
         "ping" => Ok(json!({})),

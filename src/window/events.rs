@@ -19,6 +19,7 @@ pub fn created(role: Role, browser: &mut Browser) {
 pub fn ready(role: Role) {
     match role {
         Role::Bar => {
+            crate::update::begin();
             paint();
             if super::front().and_then(|id| tab(id, |t| t.url.is_empty())) == Some(true) {
                 super::commands::type_address();
@@ -99,7 +100,7 @@ pub fn fullscreen(on: bool) {
 
 pub fn crashed(id: u32) {
     let view = tab(id, |t| {
-        (t.loading, t.kept) = (false, false);
+        (t.loading, t.kept, t.plays) = (false, false, false);
         t.view.take()
     });
     if let Some(Some(view)) = view {

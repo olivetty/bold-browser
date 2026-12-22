@@ -3,9 +3,9 @@
 use cef::*;
 use serde_json::{Value, json};
 
-use super::{front, paint, stats, tab, tabs, tell_bar, with};
+use super::{front, mini, paint, stats, tab, tabs, tell_bar, with};
 use crate::glue::string;
-use crate::{address, shields};
+use crate::{address, shields, update};
 
 /// A command from the toolbar or the Agent view: `{"do": "go", "text": "example.com"}`.
 pub fn command(said: &Value) {
@@ -96,9 +96,12 @@ pub fn command(said: &Value) {
                 if window.is_maximized() != 0 { window.restore() } else { window.maximize() }
             }
         }
-        "quit" => {
+        "mini" => mini::switch(),
+        "close-window" => {
             if let Some(window) = with(|s| s.window.clone()) { window.close() }
         }
+        "update" => update::restart(),
+        "quit" => mini::quit(),
         other => eprintln!("lector: no command \"{other}\""),
     }
 }
