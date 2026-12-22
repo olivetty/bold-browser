@@ -11,6 +11,7 @@ mod mcp;
 mod memory;
 mod page;
 mod paths;
+mod quiet;
 mod shields;
 mod theme;
 mod window;

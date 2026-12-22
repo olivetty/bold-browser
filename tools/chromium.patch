@@ -1,7 +1,7 @@
-diff --git a/BUILD.gn b/BUILD.gn
+diff --git a/cef/BUILD.gn b/cef/BUILD.gn
 index 4d5ed330a..0f40fa3d4 100644
---- a/BUILD.gn
-+++ b/BUILD.gn
+--- a/cef/BUILD.gn
++++ b/cef/BUILD.gn
 @@ -1977,6 +1977,10 @@ if (is_mac) {
    }
  } else {
@@ -13,3 +13,30 @@ index 4d5ed330a..0f40fa3d4 100644
      # Necessary because the libcef_test_support target is testonly.
      testonly = true
  
+diff --git a/third_party/blink/renderer/core/frame/reporting_observer.idl b/third_party/blink/renderer/core/frame/reporting_observer.idl
+--- a/third_party/blink/renderer/core/frame/reporting_observer.idl
++++ b/third_party/blink/renderer/core/frame/reporting_observer.idl
+@@ -8,7 +8,8 @@
+ 
+ [
+     ActiveScriptWrappable,
+-    Exposed=(Window,Worker)
++    Exposed=(Window,Worker),
++    RuntimeEnabled=ReportingObserver
+ ] interface ReportingObserver {
+     [CallWith=ExecutionContext] constructor(ReportingObserverCallback callback, optional ReportingObserverOptions options = {});
+     void observe();
+diff --git a/third_party/blink/renderer/platform/runtime_enabled_features.json5 b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -5576,6 +5576,10 @@
+       status: "stable",
+     },
+     {
++      // lector: no status, so off. Pages get no reports about themselves.
++      name: "ReportingObserver",
++    },
++    {
+       name: "RequestIsReloadNavigation",
+       status: "stable",
+     },

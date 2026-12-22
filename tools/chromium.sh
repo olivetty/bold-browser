@@ -28,12 +28,13 @@ options=(--download-dir="$here/src" --depot-tools-dir="$here/depot_tools" --bran
     --no-chromium-history --with-pgo-profiles --x64-build --no-debug-build --minimal-distrib-only --no-distrib-docs
     --no-distrib-symbols)
 
-cef=src/chromium/src/cef
+chromium=src/chromium/src
+cef=$chromium/cef
 if [ ! -d "$cef" ]; then
     curl -sSfL "https://raw.githubusercontent.com/chromiumembedded/cef/$commit/tools/automate/automate-git.py" -o automate-git.py
     python3 automate-git.py "${options[@]}" --no-build --no-distrib
 fi
-git -C "$cef" apply --reverse --check "$patch" 2> /dev/null || git -C "$cef" apply "$patch"
+git -C "$chromium" apply --reverse --check "$patch" 2> /dev/null || git -C "$chromium" apply "$patch"
 nice python3 automate-git.py "${options[@]}" --no-update --force-build
 
 made=$(ls -d "$cef"/binary_distrib/*_minimal)

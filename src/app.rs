@@ -11,7 +11,7 @@ use cef::*;
 
 use crate::fetch::Who;
 use crate::glue::{ask, lent, string, text};
-use crate::{agent, mcp, memory, paths, shields, window};
+use crate::{agent, mcp, memory, paths, quiet, shields, window};
 
 static AGENT: OnceLock<RequestContext> = OnceLock::new();
 static READY: AtomicBool = AtomicBool::new(false);
@@ -104,7 +104,8 @@ wrap_app! {
             let (true, Some(line)) = (text(process).is_empty(), line) else { return };
             // Chromium keeps the page you left whole for ten minutes, for Back: after YouTube, 400 MB behind a light page.
             let kept = "BackForwardCacheTimeToLiveControl:time_to_live_seconds/20";
-            line.append_switch_with_value(Some(&string("enable-features")), Some(&string(kept)));
+            quiet::add(line, "enable-features", kept);
+            quiet::hush(line);
             if line.has_switch(Some(&string("ozone-platform"))) == 0 {
                 let set = |name: &str| env::var_os(name).is_some_and(|v| !v.is_empty());
                 let platform = if set("WAYLAND_DISPLAY") { "wayland" } else if set("DISPLAY") { "x11" } else { "headless" };
