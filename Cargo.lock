@@ -1394,7 +1394,7 @@ dependencies = [
 
 [[package]]
 name = "lector"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adblock",
  "cef",
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "lector-card"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "base64",
  "cosmic-text",
@@ -1422,7 +1422,7 @@ dependencies = [
 
 [[package]]
 name = "lector-keeper"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ed25519-dalek",
  "libc",

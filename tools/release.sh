@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes a release: the package that people install once, and the signed files that those who have it update from.
-#   CEF_PATH=FOLDER tools/release.sh    leaves them in dist/vVERSION, and says how to publish them
+#   CEF_PATH=FOLDER tools/release.sh    leaves them in dist/vVERSION, for tools/publish.sh
 # It builds in Ubuntu 22.04, in docker, so that it runs there and on all that is newer. The key that signs is in
 # ~/.config/lector-release/key: whoever loses it can send no more updates, and whoever has it can send them for us.
 set -euo pipefail
@@ -49,5 +49,4 @@ sed -e "s|@VERSION@|$version|" -e "s|@SIZE@|$(du -sk "$root" | cut -f1)|" data/p
 dpkg-deb --root-owner-group -Zxz --build "$root" "$out.new/lector.deb" > /dev/null
 mv "$out.new" "$out"
 
-echo "Ready: $out/lector.deb ($(du -h "$out/lector.deb" | cut -f1)) and $(find "$out" -name '*.zst' | wc -l) files for updates. To publish, all of it at once:"
-echo "gh release create v$version --draft --title \"lector $version\" $out/* && gh release edit v$version --draft=false"
+echo "Ready: $out/lector.deb ($(du -h "$out/lector.deb" | cut -f1)) and $(find "$out/updates" -type f | wc -l) files for updates. To publish them: tools/publish.sh $version NOTES.md"

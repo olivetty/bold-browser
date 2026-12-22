@@ -14,7 +14,7 @@ use ureq::Agent;
 use crate::manifest::{Item, Manifest, copy, is};
 use crate::versions::{Mark, Version, Versions};
 
-/// Where our releases are. Tests build with their own.
+/// Where our releases are. The files of all versions are in one of their own, `updates`, by what is in them. Tests build with their own.
 const SOURCE: &str = match option_env!("LECTOR_UPDATES") { Some(url) => url, None => "https://github.com/olivetty/lector/releases" };
 
 /// The version to start next, if it is newer than the one that `runs`.
@@ -66,7 +66,7 @@ fn bring(versions: &Versions) -> Result<(), String> {
         };
         put().map_err(|e| format!("{}: {e}", to.display()))?;
         if have.get(&file.sha256).is_some_and(|from| take(from, &to, file)) { continue }
-        download(&web, &format!("{SOURCE}/download/v{version}/{}.zst", file.sha256), &staging, &to, file)?;
+        download(&web, &format!("{SOURCE}/download/updates/{}.zst", file.sha256), &staging, &to, file)?;
     }
     let whole = || -> io::Result<()> {
         fs::write(staging.join("manifest.json"), &text)?;

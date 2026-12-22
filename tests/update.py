@@ -20,7 +20,7 @@ state = {"cut": 0, "served": [], "ranges": 0}
 
 
 class Releases(http.server.BaseHTTPRequestHandler):
-    """As GitHub serves them: the last release, and the files of each."""
+    """As GitHub serves them: the last release, and the files of all in one, `updates`."""
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *_):
@@ -102,6 +102,7 @@ def make(version, work=GOOD, engine=large, more={}):
 
 def release(version, tool="lector-seal", key="key", **how):
     subprocess.run([tools / tool, "--release", make(version, **how), version, place / key, out / f"v{version}"], check=True)
+    shutil.copytree(out / f"v{version}/updates", out / "updates", dirs_exist_ok=True)
     state["latest"] = f"v{version}"
     state["served"] = []
 
@@ -182,7 +183,7 @@ check("the old ones are gone", there() == ["1.5.0"], there())
 release("1.6.0", tool="stranger-seal", key="stranger")
 check("signed by another: refused", "not signed" in update("1.5.0") and there() == ["1.5.0"], update("1.5.0"))
 release("1.6.0")
-blob = next(p for p in (out / "v1.6.0").glob("*.zst") if p.stat().st_size < 2000)
+blob = next(out / "updates" / p.name for p in (out / "v1.6.0/updates").iterdir() if p.stat().st_size < 2000)
 right = blob.read_bytes()
 blob.write_bytes(right[:-3] + b"abc")
 check("a file changed on the way: refused", "no update" in update("1.5.0") and there()[-1] == "1.5.0" and run()[0] == ["1.5.0"], (update("1.5.0"), there()))

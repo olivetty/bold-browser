@@ -2,7 +2,7 @@
 //!
 //!   lector-seal --key FILE                         makes the key that signs, and prints its public half
 //!   lector-seal --list FOLDER VERSION              writes the list of the files of a version, in its folder
-//!   lector-seal --release FOLDER VERSION KEY OUT   the same, and in OUT all that a release needs
+//!   lector-seal --release FOLDER VERSION KEY OUT   the same, and in OUT all that a release needs, with the files in OUT/updates
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -48,10 +48,11 @@ fn list(folder: &Path, version: &str) -> Try<(Manifest, Vec<u8>)> {
 fn release(folder: &Path, version: &str, key: &Path, out: &Path) -> Try<()> {
     let key = SigningKey::from_bytes(&from_hex(&fs::read_to_string(key)?).ok_or("this is not a key")?);
     let (manifest, text) = list(folder, version)?;
-    fs::create_dir_all(out)?;
+    let updates = out.join("updates");
+    fs::create_dir_all(&updates)?;
     let threads = thread::available_parallelism().map_or(1, |n| n.get() as u32 / 2).max(1);
     for file in &manifest.files {
-        let to = out.join(format!("{}.zst", file.sha256));
+        let to = updates.join(format!("{}.zst", file.sha256));
         if to.exists() { continue }
         let new = to.with_extension("new");
         let mut pack = zstd::Encoder::new(File::create(&new)?, 19)?;
