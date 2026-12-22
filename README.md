@@ -40,7 +40,7 @@ Of 15 well-known sites, an agent read 11 without a browser, in about a second or
 lector runs on Linux; it is made and tested on Ubuntu. You need Rust, CMake and Ninja.
 
 ```bash
-git clone -b cef https://github.com/olivetty/lector.git
+git clone https://github.com/olivetty/lector.git
 cd lector
 tools/install.sh
 ```
