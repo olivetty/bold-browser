@@ -8,8 +8,12 @@ mod devtools;
 mod fetch;
 mod glue;
 mod history;
+#[cfg(target_os = "macos")]
+mod mac;
 mod mcp;
 mod memory;
+#[cfg(target_os = "macos")]
+mod menu;
 mod page;
 mod paths;
 mod quiet;
@@ -72,7 +76,11 @@ fn main() -> ExitCode {
         let told = json!({ "hello": "open", "url": url });
         app::run(app::Start::Window(url), || mcp::say(&told).is_some()).inspect_err(|why| {
             // From the icon there is no terminal to read it in.
-            let _ = Command::new("notify-send").args(["--app-name=lector", "lector did not start", why]).status();
+            let _ = if cfg!(target_os = "macos") {
+                Command::new("osascript").args(["-e", "on run why", "-e", "display notification (item 1 of why) with title \"lector did not start\"", "-e", "end run", why]).status()
+            } else {
+                Command::new("notify-send").args(["--app-name=lector", "lector did not start", why]).status()
+            };
         })
     };
     match done {

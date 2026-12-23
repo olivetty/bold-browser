@@ -122,7 +122,7 @@ pub fn crashed(id: u32) {
     if let Some(Some(view)) = view {
         tabs::retire(view);
     }
-    status("The page crashed. Reload it with F5.".into());
+    status(format!("The page crashed. Reload it with {}.", if cfg!(target_os = "macos") { "⌘R" } else { "F5" }));
     paint();
 }
 

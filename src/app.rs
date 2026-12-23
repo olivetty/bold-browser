@@ -107,7 +107,7 @@ wrap_app! {
             let kept = "BackForwardCacheTimeToLiveControl:time_to_live_seconds/20";
             quiet::add(line, "enable-features", kept);
             quiet::hush(line);
-            if line.has_switch(Some(&string("ozone-platform"))) == 0 {
+            if cfg!(target_os = "linux") && line.has_switch(Some(&string("ozone-platform"))) == 0 {
                 let set = |name: &str| env::var_os(name).is_some_and(|v| !v.is_empty());
                 let platform = if set("WAYLAND_DISPLAY") { "wayland" } else if set("DISPLAY") { "x11" } else { "headless" };
                 line.append_switch_with_value(Some(&string("ozone-platform")), Some(&string(platform)));
@@ -138,13 +138,16 @@ fn only(told: impl Fn() -> bool) -> Result<Option<File>, String> {
 
 /// Runs lector until its window is closed and no agent is connected. In one of Chromium's helper processes, runs that.
 pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
-    let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let args = args::Args::new();
+    #[cfg(target_os = "macos")]
+    let _chromium = crate::mac::load(&args)?;
+    let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let mut app = Lector::new(start);
     let code = execute_process(Some(args.as_main_args()), Some(&mut app), std::ptr::null_mut());
     if code >= 0 {
         std::process::exit(code);
     }
+    #[cfg(target_os = "linux")]
     if !sandbox_works() {
         return Err("Ubuntu does not let lector build its sandbox: install it again, which asks for that permission".into());
     }
@@ -161,6 +164,8 @@ pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
     if initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), std::ptr::null_mut()) != 1 {
         return Err("Chromium did not start".into());
     }
+    #[cfg(target_os = "macos")]
+    let _dock = crate::mac::listen();
     run_message_loop();
     let _ = std::fs::remove_file(paths::socket());
     shutdown();
@@ -169,6 +174,7 @@ pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
 
 /// Whether this program may make a namespace and use it, which Chromium's sandbox needs. Ubuntu's AppArmor allows it
 /// only to the programs that have a profile. Tried in a child, which ends at once.
+#[cfg(target_os = "linux")]
 fn sandbox_works() -> bool {
     // SAFETY: the child calls only `unshare` and `_exit`, both safe after a fork; no other thread runs yet.
     unsafe {

@@ -148,7 +148,9 @@ check("and reads on", "# Other" in (said := d.call("read", url=base + "/other"))
 check("with a new one", running(folder4) and running(folder4) != old, (old, running(folder4)))
 d.end()
 
-# CEF writes this when a page that showed a dialog closes; nothing is wrong.
-log = [l for l in (folder / "log").read_text().splitlines() if l.strip() and "Default dialog implementation" not in l]
+# CEF writes the first when a page that showed a dialog closes; nothing is wrong. The second comes on a Mac, from a
+# program signed for this computer only.
+known = ("Default dialog implementation", "Unable to derive validation category")
+log = [l for l in (folder / "log").read_text().splitlines() if l.strip() and not any(k in l for k in known)]
 check("quiet log", not log, "\n".join(log))
 check.done()

@@ -170,7 +170,7 @@ const SHIFT: u8 = 1;
 const CTRL: u8 = 2;
 const ALT: u8 = 4;
 
-/// Chrome's keys: the key (as Windows numbers them), what is held with it, the command.
+/// Chrome's keys, on Linux: the key (as Windows numbers them), what is held with it, the command.
 const KEYS: [(i32, u8, &str); 41] = [
     (0x54, CTRL, "new"),
     (0x54, CTRL | SHIFT, "reopen"),
@@ -215,8 +215,13 @@ const KEYS: [(i32, u8, &str); 41] = [
     (0x1B, 0, "stop"),
 ];
 
+/// On a Mac the rest come from its menu (`menu.rs`): with Ctrl and Alt one moves there in a text.
+fn is_ours(held: u8) -> bool {
+    cfg!(not(target_os = "macos")) || held & (CTRL | ALT) == 0
+}
+
 pub fn set_keys(window: &Window) {
-    for (id, (key, held, what)) in KEYS.iter().enumerate() {
+    for (id, (key, held, what)) in KEYS.iter().enumerate().filter(|(_, (_, held, _))| is_ours(*held)) {
         let on = |flag: u8| (held & flag != 0) as i32;
         // The page has the first word on Escape: it closes what the page opened.
         window.set_accelerator(id as i32, *key, on(SHIFT), on(CTRL), on(ALT), (*what != "stop") as i32);
@@ -225,9 +230,19 @@ pub fn set_keys(window: &Window) {
 
 pub fn key(id: i32) -> i32 {
     let Some((_, _, what)) = KEYS.get(id as usize) else { return 0 };
+    asked(what);
+    1
+}
+
+/// A command from a key or from the menu: its name, or the number of a tab.
+pub fn asked(what: &str) {
+    // With no window there is only one thing to ask for: a Mac's menu stays when the window is hidden or gone.
+    if !super::is_open() || with(|s| s.hidden) {
+        if what == "new" { super::show(None) }
+        return;
+    }
     match what.parse::<usize>() {
         Ok(n) => command(&json!({ "do": "nth", "to": n - 1 })),
         Err(_) => command(&json!({ "do": what })),
     }
-    1
 }

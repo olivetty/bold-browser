@@ -188,7 +188,7 @@ wrap_request_handler! {
             (!self.role.ours()).then(|| Gate::new(self.role))
         }
         fn on_open_urlfrom_tab(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, url: Option<&CefString>, how: WindowOpenDisposition, _gesture: i32) -> i32 {
-            // A middle click, or Ctrl + click.
+            // A middle click, or Ctrl + click (Cmd on a Mac).
             if let (Role::Page(_), true) = (self.role, how != WindowOpenDisposition::CURRENT_TAB) {
                 let url = text(url);
                 on_ui(move || window::open(&url, how == WindowOpenDisposition::NEW_FOREGROUND_TAB));

@@ -21,6 +21,8 @@
   #window button { width: 34px; height: 28px; }
   #window svg { width: 12px; height: 12px; stroke-width: 1.4; }
   #window [data-do=close-window]:hover { background: #d9363e; color: #fff; }
+  .mac #strip { padding-left: 90px; }
+  .mac #window { visibility: hidden; padding: 0; width: 40px; }
   .tab { display: flex; align-items: center; gap: 8px; flex: 0 1 220px; width: 220px; min-width: 36px; height: 34px; padding: 0 6px 0 11px; border-radius: 9px 9px 0 0; color: var(--dim); overflow: hidden; }
   .tab:hover { background: var(--hover); }
   .tab.front { background: var(--bar); color: var(--text); min-width: 120px; }
@@ -96,6 +98,12 @@
 <div id="list" role="listbox"></div>
 <script>
   const $ = id => document.getElementById(id);
+  // There the window has the system's own buttons, on the left.
+  const mac = navigator.platform.startsWith('Mac');
+  document.documentElement.classList.toggle('mac', mac);
+  // The keys in a hint, as they are there.
+  const hint = text => mac ? text.replace('Ctrl+Shift+I', '⌥⌘I').replace('Ctrl+', '⌘').replace('F5', '⌘R').replace('Alt+Left', '⌘[').replace('Alt+Right', '⌘]') : text;
+  document.querySelectorAll('[title]').forEach(e => e.title = hint(e.title));
   // The console is our line to lector: it listens to no other page's.
   const ask = (what, more) => console.log(JSON.stringify({ do: what, ...more }));
   let state = { tabs: [], front: 0 }, quiet, typing = false;
@@ -120,7 +128,7 @@
       name.textContent = t.title || 'New tab';
       const close = document.createElement('button');
       close.className = 'close';
-      close.title = 'Close (Ctrl+W)';
+      close.title = hint('Close (Ctrl+W)');
       close.innerHTML = '<svg viewBox="0 0 10 10"><path d="m1 1 8 8M9 1 1 9"/></svg>';
       close.onmousedown = e => e.stopPropagation();
       close.onclick = () => ask('close', { id: t.id });
@@ -140,7 +148,7 @@
     document.querySelector('[data-do=back]').disabled = !front?.back;
     document.querySelector('[data-do=forward]').disabled = !front?.forward;
     $('arrow').setAttribute('d', front?.loading ? 'm4 4 8 8M12 4l-8 8' : 'M13 3.500v3.200H9.800M12.8 6.500A5.2 5.2 0 1 0 13.2 9');
-    $('reload').title = front?.loading ? 'Stop (Esc)' : 'Reload (F5)';
+    $('reload').title = front?.loading ? 'Stop (Esc)' : hint('Reload (F5)');
     for (const [id, on] of [['reader', front?.reader], ['share', front?.shared], ['shields', state.shields]]) { $(id).classList.toggle('on', !!on); $(id).setAttribute('aria-pressed', !!on); $(id).disabled = !front?.url; }
     $('stats').classList.toggle('open', state.stats);
     $('gauge').classList.toggle('on', state.stats);
@@ -214,7 +222,7 @@
       row.onmousedown = e => e.preventDefault();
       // Only a mouse that moves: the list may open under one that rests.
       row.onmousemove = e => { if (chosen !== i && (e.movementX || e.movementY)) { chosen = i; mark(); } };
-      row.onclick = e => choose(i, e.ctrlKey ? 'behind' : '');
+      row.onclick = e => choose(i, e.ctrlKey || e.metaKey ? 'behind' : '');
       row.onauxclick = e => { if (e.button === 1) choose(i, 'behind'); };
       return row;
     }));
@@ -270,7 +278,7 @@
   $('address').onclick = () => { if (rowsFor === null && !typing) suggest(''); };
   $('address').onblur = () => close();
   $('address').onkeydown = e => {
-    const how = e.altKey ? 'new' : e.ctrlKey ? 'behind' : '', field = $('address');
+    const how = e.altKey ? 'new' : e.ctrlKey || e.metaKey ? 'behind' : '', field = $('address');
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); }
     if (e.key === 'Tab' && !e.shiftKey && !site && $('hint').dataset.site) { e.preventDefault(); enterSite($('hint').dataset.site); field.value = ''; suggest(''); }
     if (e.key === 'Backspace' && site && !field.value) { e.preventDefault(); enterSite(''); suggest(''); }

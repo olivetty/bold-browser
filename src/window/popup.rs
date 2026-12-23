@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use cef::*;
 
-use super::{activated, named};
+use super::{activated, named, style};
 use crate::glue::string;
 
 type Held = Rc<RefCell<Option<BrowserView>>>;
@@ -14,6 +14,7 @@ type Held = Rc<RefCell<Option<BrowserView>>>;
 wrap_window_delegate! {
     struct Popup {
         view: Held,
+        tools: bool,
     }
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
@@ -52,7 +53,7 @@ wrap_window_delegate! {
             activated(id, active != 0);
         }
         fn window_runtime_style(&self) -> RuntimeStyle {
-            RuntimeStyle::ALLOY
+            style(self.tools)
         }
         fn linux_window_properties(&self, _window: Option<&mut Window>, properties: Option<&mut LinuxWindowProperties>) -> i32 {
             named(properties)
@@ -60,8 +61,8 @@ wrap_window_delegate! {
     }
 }
 
-pub fn show(view: &BrowserView) {
-    window_create_top_level(Some(&mut Popup::new(Rc::new(RefCell::new(Some(view.clone()))))));
+pub fn show(view: &BrowserView, tools: bool) {
+    window_create_top_level(Some(&mut Popup::new(Rc::new(RefCell::new(Some(view.clone()))), tools)));
 }
 
 pub fn popup_titled(browser: &mut Browser, title: &str) {

@@ -6,13 +6,15 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BIN = os.environ.get("LECTOR_BIN", str(ROOT / "target/release/lector"))
+MAC = sys.platform == "darwin"
+BIN = os.environ.get("LECTOR_BIN", str(ROOT / ("dist/lector.app/Contents/MacOS/lector" if MAC else "target/release/lector")))
 
 LONG = "".join(f"<h2>Chapter {i}</h2><p>{'Plain words about nothing. ' * 40} mark{i}</p>" for i in range(1, 41))
 PAGES = {
@@ -113,6 +115,12 @@ def home():
     env.pop("DISPLAY", None)
     if cef := os.environ.get("CEF_PATH"):
         env["LD_LIBRARY_PATH"] = cef
+    if MAC:
+        # What an agent starts, it starts through this: Chromium would write a password of its own into the person's keychain.
+        start = pathlib.Path(folder) / "start.sh"
+        start.write_text(f'#!/bin/bash\nexec "{BIN}" "$@" --use-mock-keychain\n')
+        start.chmod(0o755)
+        env["LECTOR_START"] = str(start)
     return pathlib.Path(folder), env
 
 
@@ -146,18 +154,26 @@ class Agent:
         self.p.wait(10)
 
 
-def running(folder):
-    """The lectors of a folder that run now, without Chromium's helpers and the agents' pipes."""
-    found = []
-    for path in pathlib.Path("/proc").glob("[0-9]*/environ"):
+def processes():
+    """Every process we may look at: its number, its command and its environment, as one text with a space at each end."""
+    if MAC:
+        for line in subprocess.run(["ps", "-axEww", "-o", "pid=,command="], capture_output=True, text=True, errors="replace").stdout.splitlines():
+            pid, _, rest = line.strip().partition(" ")
+            yield int(pid), f" {rest} "
+        return
+    for path in pathlib.Path("/proc").glob("[0-9]*"):
         try:
-            if f"LECTOR_HOME={folder}\0".encode() in path.read_bytes():
-                line = (path.parent / "cmdline").read_bytes().split(b"\0")
-                if line[0].endswith(b"lector") and b"--mcp" not in line and not any(a.startswith(b"--type=") for a in line):
-                    found.append(int(path.parent.name))
+            both = (path / "cmdline").read_bytes() + (path / "environ").read_bytes()
+            yield int(path.name), f" {both.decode(errors='replace').replace(chr(0), ' ')} "
         except OSError:
             pass
-    return found
+
+
+def running(folder):
+    """The lectors of a folder that run now, without Chromium's helpers and the agents' pipes."""
+    def lector(said):
+        return said.split()[0].endswith("lector") and " --mcp " not in said and " --type=" not in said
+    return [pid for pid, said in processes() if f" LECTOR_HOME={folder} " in said and lector(said)]
 
 
 class Checks:

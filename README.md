@@ -172,12 +172,14 @@ never what looks like an address, an e-mail or a number.
 | **Window** | `F11` full screen, `Ctrl` + `Shift` + `I` DevTools |
 | **lector's own** | `Ctrl` + `U` the page as an agent reads it, `F12` memory, processor, tabs awake, load time, what was blocked |
 
+On a Mac the keys are with `Cmd`, and its menu lists them: `Cmd` + `[` `]` back and forward, `Cmd` + `Y` the history.
+
 ## Limits
 
 - No Widevine: Netflix and Spotify do not play.
 - No extensions, no sync, no saved passwords or bookmarks yet.
 - No warning of dangerous sites: Google's service for that needs a key that lector has not.
-- Linux only, for now.
+- Linux only, for now. A Mac version is begun: it opens pages, with a menu and the keys of a Mac, and has no card, no updates and no H.264 yet.
 
 ## More
 

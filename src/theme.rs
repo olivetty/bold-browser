@@ -1,5 +1,5 @@
 //! Light or dark, as the desktop is: for our own pages, and for the sites that ask. CEF does not follow the desktop by
-//! itself, so lector asks the desktop's portal when the window opens and each time the person comes back to it.
+//! itself, so lector asks it (on Linux, its portal) when the window opens and each time the person comes back to it.
 
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +39,14 @@ pub fn background() -> u32 {
     if DARK.load(Ordering::Relaxed) { 0xFF2A2D34 } else { 0xFFFFFFFF }
 }
 
+#[cfg(target_os = "macos")]
+fn desktop_is_dark() -> bool {
+    // There is no such setting while it is light.
+    let asked = Command::new("defaults").args(["read", "-g", "AppleInterfaceStyle"]).stderr(Stdio::null()).output();
+    asked.is_ok_and(|answer| answer.stdout.starts_with(b"Dark"))
+}
+
+#[cfg(not(target_os = "macos"))]
 fn desktop_is_dark() -> bool {
     let asked = Command::new("gdbus")
         .args(["call", "--session", "--timeout", "1", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop"])

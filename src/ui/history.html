@@ -70,7 +70,7 @@
       link.href = r.url;
       link.title = r.url;
       link.append(icon(r, p.icons), made('span', 'title', r.title), made('span', 'where', r.search ? 'Google search' : bare(r.url)));
-      link.onclick = e => { e.preventDefault(); ask(e.ctrlKey ? 'behind' : 'go', { text: r.url }); };
+      link.onclick = e => { e.preventDefault(); ask(e.ctrlKey || e.metaKey ? 'behind' : 'go', { text: r.url }); };
       link.onauxclick = e => { e.preventDefault(); if (e.button === 1) ask('behind', { text: r.url }); };
       const one = made('button', '', 'Forget');
       one.onclick = () => { ask('forget', { what: 'page', text: r.url }); gone(row => row.dataset.url === r.url); };

@@ -51,11 +51,21 @@ struct Talk {
     to: Option<UnixStream>,
     /// How the agent introduced itself: said again to a lector that has just started.
     first: Option<String>,
-    /// Asked, and not yet answered.
-    waits: Vec<Value>,
+    /// Asked, and not yet answered: the number, and the line itself.
+    waits: Vec<(Value, String)>,
     /// Said while there was nobody to hear.
     kept: Vec<String>,
     ended: bool,
+}
+
+impl Talk {
+    /// Passes on a line of the agent's, or keeps it for the next lector.
+    fn say(&mut self, line: String) {
+        let Some(to) = self.to.as_mut() else { return self.kept.push(line) };
+        let _ = to.write_all(line.as_bytes());
+        let said: Value = serde_json::from_str(&line).unwrap_or_default();
+        if said["method"].is_string() && !said["id"].is_null() { self.waits.push((said["id"].clone(), line)) }
+    }
 }
 
 /// Connects an agent on standard input and output to the running lector, and to the next one when that is started anew.
@@ -69,16 +79,24 @@ pub fn pipe(hello: &Value) -> Result<(), String> {
         for line in BufReader::new(stream).split(b'\n').map_while(Result::ok) {
             // The answer to what we said again, which the agent has had.
             if std::mem::take(&mut again) { continue }
-            if let Ok(said) = serde_json::from_slice::<Value>(&line) { lock(&talk).waits.retain(|id| *id != said["id"]) }
+            if let Ok(said) = serde_json::from_slice::<Value>(&line) { lock(&talk).waits.retain(|(id, _)| *id != said["id"]) }
             if !print(&line) { return Ok(()) }
         }
         let lost = {
             let mut talk = lock(&talk);
             if talk.ended { return Ok(()) }
             talk.to = None;
-            std::mem::take(&mut talk.waits)
+            let lost = std::mem::take(&mut talk.waits);
+            // One that ended before it answered to the introduction did nothing of what came after: a lector that was
+            // killed can still be reached for a moment. The next one is asked instead.
+            if again {
+                talk.kept.splice(0..0, lost.into_iter().map(|(_, line)| line));
+                Vec::new()
+            } else {
+                lost
+            }
         };
-        for id in lost {
+        for (id, _) in lost {
             let why = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "lector was started anew: read the page again" } });
             print(why.to_string().as_bytes());
         }
@@ -90,8 +108,8 @@ pub fn pipe(hello: &Value) -> Result<(), String> {
             again = true;
             let _ = stream.write_all(first.as_bytes());
         }
-        for line in std::mem::take(&mut talk.kept) { let _ = stream.write_all(line.as_bytes()); }
         talk.to = stream.try_clone().ok();
+        for line in std::mem::take(&mut talk.kept) { talk.say(line) }
     }
 }
 
@@ -107,13 +125,8 @@ fn listen(talk: &Mutex<Talk>) {
         let line = format!("{}\n", String::from_utf8_lossy(&bytes).trim_end());
         let said: Value = serde_json::from_str(&line).unwrap_or_default();
         let mut talk = lock(talk);
-        let asks = said["method"].is_string() && !said["id"].is_null();
         if said["method"] == "initialize" { talk.first = Some(line.clone()) }
-        match talk.to.as_mut() {
-            Some(to) => { let _ = to.write_all(line.as_bytes()); }
-            None => talk.kept.push(line),
-        }
-        if asks { talk.waits.push(said["id"].clone()) }
+        talk.say(line);
     }
     let mut talk = lock(talk);
     talk.ended = true;

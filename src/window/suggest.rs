@@ -19,7 +19,7 @@ const ROWS: usize = 8;
 /// Rows from the search engine, below ours.
 const MORE: usize = 4;
 
-/// What a person can ask for by name: the name, other words for it, the command, its keys.
+/// What a person can ask for by name: the name, other words for it, the command, its keys (on a Mac, `menu.rs` has them).
 const ACTIONS: [(&str, &str, &str, &str); 20] = [
     ("New tab", "open", "new", "Ctrl+T"),
     ("Close tab", "", "close-front", "Ctrl+W"),
@@ -192,6 +192,8 @@ fn actions(word: &str) -> Vec<Value> {
         word.split_whitespace().all(|w| all.split(' ').any(|a| a.starts_with(w)))
     };
     let mut found: Vec<Value> = ACTIONS.iter().filter(|(name, more, ..)| named(name, more)).map(|(name, _, what, keys)| {
+        #[cfg(target_os = "macos")]
+        let keys = &if keys.is_empty() { "" } else { crate::menu::keys(what) };
         let state = match *what {
             "keep-history" => if history { "on: click to stop" } else { "off: click to start" },
             "online" => if online { "on: Google sees what you type" } else { "off: click to ask Google as you type" },

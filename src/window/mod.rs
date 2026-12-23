@@ -17,6 +17,8 @@ mod stats;
 mod suggest;
 mod tabs;
 
+#[cfg(target_os = "macos")]
+pub use commands::asked;
 pub use commands::command;
 pub use events::*;
 pub use mini::{is_on as mini_is_on, quit};
@@ -34,6 +36,8 @@ use crate::{agent, app, shields, theme, update};
 use tabs::Tab;
 
 const BAR_HEIGHT: i32 = 84;
+/// Of it, the strip of tabs.
+const STRIP_HEIGHT: f32 = 40.0;
 const BAR: &str = include_str!("../ui/bar.html");
 const READER: &str = include_str!("../ui/reader.html");
 const HISTORY_PAGE: &str = include_str!("../ui/history.html");
@@ -114,6 +118,12 @@ pub fn is_open() -> bool {
     with(|s| s.window.is_some())
 }
 
+/// Whether the person is in a window that a page opened, or in DevTools.
+#[cfg(target_os = "macos")]
+pub fn in_popup() -> bool {
+    with(|s| s.active.is_some_and(|a| a != 0))
+}
+
 /// Shows the window, with the tabs it had, and opens `url` in it if there is one.
 pub fn show(url: Option<String>) {
     let window = with(|s| s.window.clone());
@@ -121,7 +131,7 @@ pub fn show(url: Option<String>) {
         (Some(window), url) => {
             let back = mini::unhide(&window);
             // On Wayland a window may not come forward by itself, and a new one may: it is taken away and shown again.
-            if !back && window.is_active() == 0 { window.hide(); window.show(); }
+            if cfg!(target_os = "linux") && !back && window.is_active() == 0 { window.hide(); window.show(); }
             window.restore();
             window.activate();
             match url {
@@ -146,7 +156,7 @@ fn ours(html: &str) -> String {
 fn view(role: Role, url: &str) -> Option<BrowserView> {
     let settings = BrowserSettings::default();
     let mut context = app::context(crate::fetch::Who::Person);
-    browser_view_create(Some(&mut client(role)), Some(&string(url)), Some(&settings), None, context.as_mut(), Some(&mut Pane::new()))
+    browser_view_create(Some(&mut client(role)), Some(&string(url)), Some(&settings), None, context.as_mut(), Some(&mut Pane::new(false)))
 }
 
 /// Runs a script in a page of ours.
@@ -185,18 +195,25 @@ pub fn repaint() {
     if is_open() { paint() }
 }
 
+/// Chromium makes DevTools only in Chrome's style, and on a Mac ends if asked for another. All else is ours to draw.
+fn style(tools: bool) -> RuntimeStyle {
+    if tools { RuntimeStyle::CHROME } else { RuntimeStyle::ALLOY }
+}
+
 wrap_browser_view_delegate! {
-    struct Pane {}
+    struct Pane {
+        tools: bool,
+    }
     impl ViewDelegate {}
     impl BrowserViewDelegate {
         fn browser_runtime_style(&self) -> RuntimeStyle {
-            RuntimeStyle::ALLOY
+            style(self.tools)
         }
-        fn delegate_for_popup_browser_view(&self, _view: Option<&mut BrowserView>, _settings: Option<&BrowserSettings>, _client: Option<&mut Client>, _tools: i32) -> Option<BrowserViewDelegate> {
-            Some(Pane::new())
+        fn delegate_for_popup_browser_view(&self, _view: Option<&mut BrowserView>, _settings: Option<&BrowserSettings>, _client: Option<&mut Client>, tools: i32) -> Option<BrowserViewDelegate> {
+            Some(Pane::new(tools != 0))
         }
-        fn on_popup_browser_view_created(&self, _view: Option<&mut BrowserView>, new: Option<&mut BrowserView>, _tools: i32) -> i32 {
-            new.map(|v| popup::show(v)).is_some() as i32
+        fn on_popup_browser_view_created(&self, _view: Option<&mut BrowserView>, new: Option<&mut BrowserView>, tools: i32) -> i32 {
+            new.map(|v| popup::show(v, tools != 0)).is_some() as i32
         }
     }
 }
@@ -306,6 +323,13 @@ wrap_window_delegate! {
         /// The strip of tabs is the title bar, with the window's buttons in it.
         fn is_frameless(&self, _window: Option<&mut Window>) -> i32 {
             1
+        }
+        /// On a Mac its own three buttons are drawn over the strip, which leaves them room.
+        fn with_standard_window_buttons(&self, _window: Option<&mut Window>) -> i32 {
+            1
+        }
+        fn titlebar_height(&self, _window: Option<&mut Window>, height: Option<&mut f32>) -> i32 {
+            height.map(|h| *h = STRIP_HEIGHT).is_some() as i32
         }
         // CEF's own answer to these is yes; the binding's is no.
         fn can_resize(&self, _window: Option<&mut Window>) -> i32 {

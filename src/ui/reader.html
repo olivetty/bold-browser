@@ -31,7 +31,7 @@
       const a = document.createElement('a'), label = document.createElement('span');
       a.textContent = p.text.slice(i + 1, m.index);
       a.title = url;
-      a.onclick = e => ask(e.ctrlKey ? 'behind' : 'go', { text: url });
+      a.onclick = e => ask(e.ctrlKey || e.metaKey ? 'behind' : 'go', { text: url });
       a.onauxclick = e => { if (e.button === 1) ask('behind', { text: url }); };
       label.className = 'label';
       label.textContent = ` L${m[1]}`;

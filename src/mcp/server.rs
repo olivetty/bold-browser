@@ -46,7 +46,6 @@ pub fn hang_up() {
 
 /// The first line says who calls; the rest, for an agent, is MCP, a message a line.
 fn serve(stream: UnixStream) {
-    let connected = Connected::new();
     let Ok(mut out) = stream.try_clone() else { return };
     let mut lines = BufReader::new(stream);
     let mut next = move || -> Option<String> {
@@ -55,6 +54,8 @@ fn serve(stream: UnixStream) {
         (n > 0).then(|| String::from_utf8_lossy(&line).into_owned())
     };
     let Some(hello) = next().and_then(|l| serde_json::from_str::<Value>(&l).ok()) else { return };
+    // Not before: another lector only looks whether one runs, says nothing, and must not end this one as it leaves.
+    let connected = Connected::new();
     match hello["hello"].as_str() {
         Some("open") => {
             let url = hello["url"].as_str().map(str::to_string);
