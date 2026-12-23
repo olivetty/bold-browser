@@ -3,7 +3,7 @@
 use cef::*;
 use serde_json::{Value, json};
 
-use super::{front, mini, paint, stats, tab, tabs, tell_bar, with};
+use super::{HISTORY, front, mini, paint, past, stats, suggest, tab, tabs, tell_bar, with};
 use crate::glue::string;
 use crate::{address, shields, update};
 
@@ -15,6 +15,30 @@ pub fn command(said: &Value) {
         "go" => {
             let url = address::typed(text);
             if said["new"] == true { tabs::open(&url, true) } else { tabs::go(&url) }
+        }
+        "suggest" => {
+            with(|s| s.typed = text.into());
+            suggest::offer(said);
+        }
+        "enter" => suggest::enter(said),
+        "choose" => suggest::choose(said),
+        "list" => {
+            with(|s| s.list = said["to"].as_i64().unwrap_or(0).clamp(0, 2000) as i32);
+            super::place();
+        }
+        "history" => past::open(),
+        "past" => show_past(said),
+        "forget" => past::forget(said),
+        "keep-history" => {
+            let kept = with(|s| { s.no_history = !s.no_history; !s.no_history });
+            tell_bar("say", json!(if kept { "The pages you visit are kept, on this computer only" } else { "Pages you visit are not kept from now on" }));
+            show_past(&json!({}));
+            paint();
+        }
+        "online" => {
+            let on = with(|s| { s.online = !s.online; s.online });
+            tell_bar("say", json!(if on { "Google is asked for suggestions as you type" } else { "Nothing you type leaves before you press Enter" }));
+            paint();
         }
         "new" => tabs::open("", true),
         "behind" => tabs::open(&address::typed(text), false),
@@ -106,6 +130,11 @@ pub fn command(said: &Value) {
     }
 }
 
+/// Tells the page of the history, if it is in front.
+fn show_past(asked: &Value) {
+    if let Some(id) = front().filter(|id| tab(*id, |t| t.url == HISTORY) == Some(true)) { past::show(id, asked) }
+}
+
 fn browser() -> Option<Browser> {
     front().and_then(|id| tab(id, |t| t.view.clone()).flatten()).and_then(|v| v.browser())
 }
@@ -142,7 +171,7 @@ const CTRL: u8 = 2;
 const ALT: u8 = 4;
 
 /// Chrome's keys: the key (as Windows numbers them), what is held with it, the command.
-const KEYS: [(i32, u8, &str); 40] = [
+const KEYS: [(i32, u8, &str); 41] = [
     (0x54, CTRL, "new"),
     (0x54, CTRL | SHIFT, "reopen"),
     (0x57, CTRL, "close-front"),
@@ -169,6 +198,7 @@ const KEYS: [(i32, u8, &str); 40] = [
     (0x4C, CTRL, "address"),
     (0x44, ALT, "address"),
     (0x75, 0, "address"),
+    (0x48, CTRL, "history"),
     (0x55, CTRL, "reader"),
     (0x46, CTRL, "find-open"),
     (0xBB, CTRL, "larger"),

@@ -7,7 +7,7 @@ use url::{Host, Url};
 /// What was typed in the address bar, as an address: a site, or else a search.
 pub fn typed(text: &str) -> String {
     let text = text.trim();
-    let web = |url: &Url| matches!(url.scheme(), "http" | "https" | "file" | "about" | "chrome" | "view-source");
+    let web = |url: &Url| matches!(url.scheme(), "http" | "https" | "file" | "about" | "chrome" | "view-source" | "lector");
     if let Ok(url) = Url::parse(text)
         && web(&url)
     {
@@ -22,7 +22,19 @@ pub fn typed(text: &str) -> String {
             return url.into();
         }
     }
-    Url::parse_with_params("https://www.google.com/search", [("q", text)]).map(String::from).unwrap_or_default()
+    search(text)
+}
+
+/// The page of results for some words.
+pub fn search(words: &str) -> String {
+    Url::parse_with_params("https://www.google.com/search", [("q", words)]).map(String::from).unwrap_or_default()
+}
+
+/// What was searched for, if the address is such a page.
+pub fn searched(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://www.google.")?;
+    if !rest.split_once('/')?.1.starts_with("search?") { return None }
+    Url::parse(url).ok()?.query_pairs().find(|(name, words)| name == "q" && !words.trim().is_empty()).map(|(_, words)| words.trim().into())
 }
 
 /// An address this computer or its network answers, not the web.

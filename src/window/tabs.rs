@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use cef::*;
 use serde_json::{Value, json};
 
-use super::{READER, front, mini, ours, paint, tab, tell, tell_bar, view, with};
+use super::{HISTORY, HISTORY_PAGE, READER, front, mini, ours, paint, tab, tell, tell_bar, view, with};
 use crate::browser::Role;
 use crate::glue::{on_ui, on_ui_after, owned, string};
 use crate::agent;
@@ -40,6 +40,12 @@ pub struct Tab {
     pub browser: i32,
     /// Where the page was scrolled to, until it is there again.
     pub place: Option<(f64, f64)>,
+    /// How its next page was asked for, if that is a visit: `true` by its address.
+    pub due: Option<bool>,
+    /// The page did not open.
+    pub failed: bool,
+    /// When it was last in front: the higher, the later.
+    pub seen: u64,
     /// The pages before this one, from before the tab last slept.
     pub before: Vec<String>,
 }
@@ -73,7 +79,7 @@ pub fn open(url: &str, in_front: bool) {
     }
     let at = with(|s| {
         s.next += 1;
-        let new = Tab { id: s.next, url: url.into(), ..Tab::default() };
+        let new = Tab { id: s.next, url: url.into(), due: Some(false), ..Tab::default() };
         let at = if s.tabs.is_empty() { 0 } else { s.front + 1 };
         s.tabs.insert(at, new);
         at
@@ -90,7 +96,9 @@ pub fn show(to: usize) {
     let (old, new) = with(|s| {
         let old = s.tabs.get(s.front).map(|t| t.id);
         s.front = to.min(s.tabs.len().saturating_sub(1));
-        (old, s.tabs.get(s.front).map(|t| t.id))
+        s.turn += 1;
+        let turn = s.turn;
+        (old, s.tabs.get_mut(s.front).map(|t| { t.seen = turn; t.id }))
     });
     wake_front();
     // Its page has left the window already when the tab was closed.
@@ -107,12 +115,15 @@ pub fn wake_front() {
     let Some(id) = front() else { return };
     let (have, url, reader) = tab(id, |t| (t.view.clone(), t.url.clone(), t.reader)).unwrap_or_default();
     if have.is_none() && !url.is_empty() {
-        let new = if reader { view(Role::Reader(id), &ours(READER), 600) } else { view(Role::Page(id), &url, 600) };
-        let (window, content) = with(|s| (s.window.clone(), s.content.clone()));
-        if let (Some(view), Some(window), Some(content)) = (new, window, content) {
+        let new = match (reader, url == HISTORY) {
+            (_, true) => view(Role::History(id), &ours(HISTORY_PAGE)),
+            (true, _) => view(Role::Reader(id), &ours(READER)),
+            _ => view(Role::Page(id), &url),
+        };
+        if let (Some(view), Some(content)) = (new, with(|s| s.content.clone())) {
             tab(id, |t| (t.view, t.loading) = (Some(view.clone()), true));
             content.add_child_view(Some(&mut View::from(&view)));
-            window.layout();
+            content.layout();
         }
     }
     if let Some(view) = tab(id, |t| { (t.kept, t.plays) = (false, false); t.view.clone() }).flatten() {
@@ -242,6 +253,19 @@ pub fn drag(id: u32, to: usize) {
 /// Goes to `url` in the tab in front.
 pub fn go(url: &str) {
     let Some(id) = front() else { return open(url, true) };
+    // Between a page of ours and one of the web: another browser, that listens to it or does not.
+    let from = tab(id, |t| t.url.clone()).unwrap_or_default();
+    if (from == HISTORY) != (url == HISTORY) && !from.is_empty() {
+        let view = tab(id, |t| t.view.take()).flatten();
+        let before = view.as_ref().map(pages_before).unwrap_or_default();
+        tab(id, |t| {
+            t.before.extend(before);
+            if t.before.last() != Some(&from) { t.before.push(from) }
+            *t = Tab { url: url.into(), title: String::new(), icon: String::new(), place: None, reader: false, shared: false, ..t.asleep() };
+        });
+        if let Some(view) = view { retire(view) }
+        return wake_front();
+    }
     let (view, reader) = tab(id, |t| {
         if t.reader && t.url != url && !t.url.is_empty() {
             t.before.push(t.url.clone());
@@ -268,6 +292,18 @@ pub fn go(url: &str) {
     }
 }
 
+/// The same, asked for by the person: such a visit counts more.
+pub fn go_typed(url: &str) {
+    if let Some(id) = front() { tab(id, |t| t.due = Some(true)); }
+    go(url);
+}
+
+pub fn open_typed(url: &str, in_front: bool) {
+    open(url, in_front);
+    let id = with(|s| s.next);
+    tab(id, |t| t.due = Some(true));
+}
+
 pub fn back() {
     let Some(id) = front() else { return };
     let (view, can, reader) = tab(id, |t| (t.view.clone(), t.back, t.reader)).unwrap_or_default();
@@ -285,7 +321,7 @@ pub fn back() {
 
 /// Between the page and what an agent reads of it.
 pub fn switch_view() {
-    let Some(id) = front() else { return };
+    let Some(id) = front().filter(|id| tab(*id, |t| t.url == HISTORY) != Some(true)) else { return };
     let view = tab(id, |t| {
         t.reader = !t.reader;
         (t.back, t.forward, t.loading, t.kept) = (false, false, false, false);
@@ -324,7 +360,7 @@ pub fn read(id: u32) {
 }
 
 pub fn share() {
-    if let Some(id) = front() {
+    if let Some(id) = front().filter(|id| tab(*id, |t| t.url == HISTORY) != Some(true)) {
         let shared = tab(id, |t| { t.shared = !t.shared; t.used = None; t.shared });
         tell_bar("say", json!(if shared == Some(true) { "Agents can now read and use this tab, as you" } else { "Agents can no longer use this tab" }));
         paint();

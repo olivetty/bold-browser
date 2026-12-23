@@ -21,6 +21,8 @@ And for agents, the web as Markdown.
   plays sound, or holds text you have not sent, stays awake.
 - **Plays on.** Close or minimize the window while something plays, go to another tab or another program: it plays on, in a
   small card in the corner, with the video in it, and an icon with a menu in the top bar.
+- **Finds it again.** Type a few letters: the tab that is open, the page you were on last week, a command. What you choose, it
+  learns. All of it stays on your computer.
 - **Quiet.** Ads and trackers are blocked, YouTube's video ads too. The browser itself sends no statistics and has no account.
 - **Fast.** With our own build of Chromium, as fast as Chrome.
 - **Made for agents too.** An agent gets a page as Markdown, in few tokens, and most often without running a browser at
@@ -79,6 +81,23 @@ CEF_PATH=~/chromium/cef tools/install.sh
 
 The package has the second one. H.264 and AAC are patented: before you give a build of your own to others, look at what
 their licences ask.
+
+## One field for everything
+
+`Ctrl` + `T` or `Ctrl` + `L`, and type. `Enter` does what the first row says.
+
+| | |
+|---|---|
+| Nothing typed | your last tabs, then the sites you use most. `Ctrl` + `T`, `Enter` goes back to the tab before |
+| Part of a name or an address | open tabs, to switch to instead of opening twice, and pages from your history. With or without accents |
+| The same letters, the same choice, twice | from then on `Enter` alone goes there |
+| `youtube`, `Tab`, words | searches in that site; so do Wikipedia, GitHub, Reddit, Maps, eMAG, OLX and others |
+| A command: `history`, `print`, `zoom`… | does it |
+
+Arrows move, `Alt` + `Enter` opens in a new tab, `Ctrl` + `Enter` behind, `Shift` + `Delete` forgets the row.
+
+`Ctrl` + `H` opens the history: by days, with search. Forget a page, a site, what you found, the last hour or everything, or
+turn it off. It is kept for a year.
 
 ## What plays, in the corner
 
@@ -139,19 +158,24 @@ There is no Google account in the browser, and no usage statistics. Reports that
 (`<a ping>`) and the shapes of the forms you meet, which Chromium sends to Google, are turned off. `tests/quiet.py` watches
 the traffic, to keep it so.
 
+The history is a file in your profile that only you can read, and goes nowhere. What you type leaves only when you press `Enter`, unless you
+turn on *Search suggestions* (type that in the address field): then Google gets the words as you type them, without your cookies, and
+never what looks like an address, an e-mail or a number.
+
 ## Keys
 
 | | |
 |---|---|
 | **Tabs** | `Ctrl` + `T` new, `W` close, `Tab` next, `1`–`9` go to; `Ctrl` + `Shift` + `T` brings one back |
 | **Page** | `Ctrl` + `L` address, `R` reload, `F` find, `P` print, `+` `−` `0` size; `Alt` + `←` `→` back and forward |
+| **History** | `Ctrl` + `H` |
 | **Window** | `F11` full screen, `Ctrl` + `Shift` + `I` DevTools |
 | **lector's own** | `Ctrl` + `U` the page as an agent reads it, `F12` memory, processor, tabs awake, load time, what was blocked |
 
 ## Limits
 
 - No Widevine: Netflix and Spotify do not play.
-- No extensions, no sync, no saved passwords, no history or bookmarks yet.
+- No extensions, no sync, no saved passwords or bookmarks yet.
 - No warning of dangerous sites: Google's service for that needs a key that lector has not.
 - Linux only, for now.
 

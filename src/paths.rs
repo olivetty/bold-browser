@@ -1,5 +1,8 @@
 //! Where lector keeps things. `LECTOR_HOME` puts them all in one folder, for tests.
 
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::{env, fs};
 
@@ -28,6 +31,16 @@ pub fn session() -> PathBuf {
     folder("XDG_STATE_HOME", ".local/state").join("session.json")
 }
 
+/// The pages the person was at.
+pub fn history() -> PathBuf {
+    folder("XDG_DATA_HOME", ".local/share").join("history")
+}
+
+/// The icons of their sites.
+pub fn icons() -> PathBuf {
+    folder("XDG_DATA_HOME", ".local/share").join("icons")
+}
+
 pub fn shields() -> PathBuf {
     folder("XDG_CACHE_HOME", ".cache").join("lists.dat")
 }
@@ -43,6 +56,17 @@ pub fn socket() -> PathBuf {
 /// Held by the one lector that runs.
 pub fn lock() -> PathBuf {
     folder("XDG_DATA_HOME", ".local/share").join("lock")
+}
+
+/// The same as `write`, for what only its owner should read.
+pub fn write_own(path: &PathBuf, bytes: &[u8]) {
+    let new = path.with_extension("own");
+    let made = || {
+        if let Some(folder) = path.parent() { fs::create_dir_all(folder)? }
+        OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&new)?.write_all(bytes)?;
+        fs::rename(&new, path)
+    };
+    if let Err(e) = made() { eprintln!("lector: {} not written: {e}", path.display()) }
 }
 
 /// Writes a file whole or not at all.

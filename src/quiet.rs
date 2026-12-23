@@ -39,6 +39,17 @@ pub fn hush(line: &CommandLine) {
     add(line, "disable-features", &FEATURES.join(","));
 }
 
+/// Chromium keeps a history of its own, which "Forget" would not reach. Ours is the only one: `history/`.
+pub fn keep_no_history() {
+    let (Some(all), Some(mut yes)) = (request_context_get_global_context(), value_create()) else { return };
+    yes.set_bool(1);
+    // Without a string to write an error into, CEF does nothing.
+    let mut error = string("-");
+    if all.set_preference(Some(&string("history.saving_disabled")), Some(&mut yes), Some(&mut error)) != 1 {
+        eprintln!("lector: Chromium keeps a history of its own: {error}");
+    }
+}
+
 /// Adds to a list on the command line: a second switch of the same name would replace the first, and CEF has its own.
 pub fn add(line: &CommandLine, switch: &str, more: &str) {
     let name = string(switch);

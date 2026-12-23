@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, process, thread};
 
-use cef::*;
 use serde_json::json;
 
 use super::{front, tab, tell_bar, with};
@@ -30,11 +29,7 @@ pub fn height() -> i32 {
 
 pub fn toggle() {
     let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
-    let (window, bar) = with(|s| (s.window.clone(), s.bar.clone()));
-    if let (Some(window), Some(bar)) = (window, bar) {
-        View::from(&bar).invalidate_layout();
-        window.layout();
-    }
+    super::place();
     if is_open() {
         thread::spawn(move || watch(turn));
     }

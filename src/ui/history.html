@@ -1,0 +1,126 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>History</title>
+<style>
+  :root { color-scheme: light dark; --page: light-dark(#f4f5f8, #17181b); --card: light-dark(#fff, #212329); --text: light-dark(#1c2230, #e8eaf0); --dim: light-dark(#5d6577, #9aa1b2); --hover: light-dark(#0000000a, #ffffff12); --accent: light-dark(#2563d9, #7aa7ff); --line: light-dark(#0001, #fff1); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 14px system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 0 20px 80px; }
+  header { position: sticky; top: 0; z-index: 1; padding: 22px 0 12px; background: var(--page); }
+  h1 { margin: 0 0 14px; font-size: 24px; }
+  h2 { margin: 26px 12px 8px; font-size: 13px; font-weight: 600; color: var(--dim); }
+  button, select { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: inherit; font: inherit; font-size: 13px; }
+  button:hover { background: linear-gradient(var(--hover), var(--hover)), var(--card); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #word { width: 100%; height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); color: inherit; font: inherit; font-size: 16px; outline: none; }
+  #word:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  #tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  #tools label { display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--dim); font-size: 13px; }
+  .day { border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 8px 0 14px; color: inherit; text-decoration: none; }
+  .row:hover, .row:focus-within { background: var(--hover); }
+  .row time { flex: none; width: 44px; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .row a { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; height: 100%; color: inherit; text-decoration: none; cursor: default; outline-offset: -3px; }
+  .icon { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--hover); color: var(--dim); font-size: 11px; font-weight: 600; text-transform: uppercase; }
+  img.icon, .icon:has(svg) { background: none; }
+  .icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .where { flex: 1 100000 auto; min-width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dim); font-size: 13px; }
+  .row button { flex: none; height: 26px; padding: 0 10px; border: 0; background: none; color: var(--dim); }
+  .row:not(:hover):not(:focus-within) button { visibility: hidden; }
+  #empty { margin: 18vh 0; text-align: center; color: var(--dim); }
+</style>
+<main>
+  <header><h1>History</h1><input id="word" type="search" aria-label="Search in history" placeholder="Search in history" spellcheck="false" autocomplete="off">
+    <div id="tools"><select id="when" aria-label="Go to"><option value="">Go to…</select>
+      <button id="found" hidden>Forget these</button><button data-since="3600">Forget the last hour</button><button data-since="today">Forget today</button><button data-since="all">Forget all</button>
+      <label title="Kept on this computer only, for a year"><input id="kept" type="checkbox"> Keep history</label></div></header>
+  <div id="days"></div><p id="empty" hidden></p>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const ask = (what, more) => console.log(JSON.stringify({ do: what, ...more }));
+  const day = t => new Date(t * 1000).toDateString();
+  let last = 0, more = false, asking = false, armed;
+
+  const rows = before => { asking = true; ask('past', { text: $('word').value, before }); };
+  function called(t) {
+    const today = new Date(), ago = Math.round((new Date(today.toDateString()) - new Date(day(t))) / 864e5);
+    const date = new Date(t * 1000).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: today.getFullYear() === new Date(t * 1000).getFullYear() ? undefined : 'numeric' });
+    return ago === 0 ? `Today – ${date}` : ago === 1 ? `Yesterday – ${date}` : date;
+  }
+  const made = (tag, of, text) => { const e = document.createElement(tag); if (of) e.className = of; if (text) e.textContent = text; return e; };
+  function icon(row, icons) {
+    const picture = icons[row.site];
+    const e = made(picture ? 'img' : 'span', 'icon', picture || row.search ? '' : row.site[0]);
+    if (picture) e.src = picture;
+    else if (row.search) e.innerHTML = '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.500"/><path d="m10.300 10.300 3.200 3.200"/></svg>';
+    return e;
+  }
+  const bare = url => { const plain = url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); try { return decodeURI(plain); } catch { return plain; } };
+  function draw(p) {
+    asking = false;
+    if (p.text !== $('word').value) return;
+    if (!p.next) { $('days').replaceChildren(); last = 0; }
+    for (const r of p.rows) {
+      if (!last || day(last) !== day(r.time)) $('days').append(made('h2', '', called(r.time)), made('div', 'day'));
+      last = r.time;
+      const row = made('div', 'row'), link = made('a'), time = made('time', '', new Date(r.time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }));
+      link.href = r.url;
+      link.title = r.url;
+      link.append(icon(r, p.icons), made('span', 'title', r.title), made('span', 'where', r.search ? 'Google search' : bare(r.url)));
+      link.onclick = e => { e.preventDefault(); ask(e.ctrlKey ? 'behind' : 'go', { text: r.url }); };
+      link.onauxclick = e => { e.preventDefault(); if (e.button === 1) ask('behind', { text: r.url }); };
+      const one = made('button', '', 'Forget');
+      one.onclick = () => { ask('forget', { what: 'page', text: r.url }); gone(row => row.dataset.url === r.url); };
+      [row.dataset.url, row.dataset.site] = [r.url, r.search ? '' : r.site];
+      row.append(time, link, one);
+      if (r.site && !r.search) { const all = made('button', '', 'Forget site'); all.title = `Forget everything from ${r.site}`; all.onclick = () => { ask('forget', { what: 'site', text: r.site }); gone(row => row.dataset.site === r.site); }; row.append(all); }
+      $('days').lastChild.append(row);
+    }
+    more = p.more;
+    $('kept').checked = p.kept;
+    $('found').hidden = !p.text.trim() || !$('days').firstChild;
+    $('empty').hidden = !!$('days').firstChild;
+    $('empty').textContent = p.text.trim() ? 'Nothing found.' : p.kept ? 'The pages you visit will be here, on this computer only.' : 'No history is kept.';
+    fuller();
+  }
+  // Taken out where they are, so that the page does not jump.
+  function gone(of) {
+    document.querySelectorAll('.row').forEach(row => { if (of(row)) row.remove(); });
+    document.querySelectorAll('.day:empty').forEach(day => { day.previousSibling.remove(); day.remove(); });
+    if ($('days').firstChild) fuller(); else rows();
+  }
+  function fuller() { if (more && !asking && scrollY + innerHeight > document.body.scrollHeight - 800) rows(last); }
+
+  // Months, a year back: a jump to the end of each.
+  for (let i = 0; i < 12; i++) {
+    const now = new Date(), end = new Date(now.getFullYear(), now.getMonth() - i + 1, 1), month = new Date(end - 864e5);
+    const o = made('option', '', i ? month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'Now');
+    o.value = i ? end / 1000 : 'now';
+    $('when').append(o);
+  }
+  $('when').onchange = () => { const at = $('when').value; $('when').value = ''; last = 0; $('days').replaceChildren(); scrollTo(0, 0); rows(at === 'now' ? undefined : +at); };
+  $('word').oninput = () => rows();
+  $('word').onkeydown = e => { if (e.key === 'Escape' && $('word').value) { e.stopPropagation(); $('word').value = ''; rows(); } };
+  // A second click, for what cannot be brought back.
+  function twice(button, then) {
+    const said = button.textContent;
+    button.onclick = () => {
+      if (armed === button) { armed = null; button.textContent = said; return then(); }
+      armed = button;
+      button.textContent = 'Click again to forget';
+      setTimeout(() => { button.textContent = said; if (armed === button) armed = null; }, 3000);
+    };
+  }
+  document.querySelectorAll('[data-since]').forEach(b => twice(b, () => {
+    const how = b.dataset.since, since = how === 'all' ? 0 : how === 'today' ? new Date(new Date().toDateString()) / 1000 : Math.floor(Date.now() / 1000) - how;
+    ask('forget', { what: 'since', since });
+    rows();
+  }));
+  twice($('found'), () => { ask('forget', { what: 'found', text: $('word').value }); rows(); });
+  $('kept').onchange = () => ask('keep-history');
+  addEventListener('scroll', fuller);
+  $('word').focus();
+</script>

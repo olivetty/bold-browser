@@ -69,6 +69,7 @@ wrap_browser_process_handler! {
         fn on_context_initialized(&self) {
             if READY.swap(true, Ordering::SeqCst) { return }
             memory::give_back();
+            crate::quiet::keep_no_history();
             shields::start();
             mcp::listen();
             match &self.start {

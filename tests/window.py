@@ -217,8 +217,9 @@ check("one stays", until(lambda: sum(t.poll() is None for t in two) == 1) and su
 key("ctrl+q")
 check("and nothing is left", until(lambda: not running(folder)), running(folder))
 screen.terminate()
-# Left out: what Chromium says when the second start hands over, and, without a GPU, when a page closes as it starts to draw.
-usual = ["Opening in existing browser session", "kTransientFailure", "Hash Manager Error"]
+# Left out: what Chromium says when the second start hands over, without a GPU when a page closes as it starts to draw, and
+# to its own developers about a list of theirs.
+usual = ["Opening in existing browser session", "kTransientFailure", "Hash Manager Error", "to kAtomsToCache"]
 said = [l for l in (folder / "log").read_text().splitlines() if l.strip() and not any(u in l for u in usual)]
 check("quiet log", not said, "\n".join(said[:12]))
 check.done()

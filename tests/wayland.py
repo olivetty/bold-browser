@@ -88,7 +88,9 @@ if p.poll() is None:
     p.wait(5)
 wire = (folder / "wire").read_text(errors="replace")
 check("its name, which ties it to its icon", 'set_app_id("lector")' in wire, set(re.findall(r'set_app_id\("[^"]*"\)', wire)))
-# Without a GPU, a resize asks for pictures of the old size that are gone already.
-errors = [l for l in wire.splitlines() if (":ERROR:" in l or ":FATAL:" in l) and "shared_image_manager" not in l]
+# Without a GPU, a resize asks for pictures of the old size that are gone already. On NVIDIA, Chromium says that Vulkan
+# does not go with Wayland and goes on without it: Chrome writes the same.
+known = ("shared_image_manager", "is not compatible with Vulkan")
+errors = [l for l in wire.splitlines() if (":ERROR:" in l or ":FATAL:" in l) and not any(k in l for k in known)]
 check("no errors", not errors, "\n".join(errors[:5]))
 check.done()

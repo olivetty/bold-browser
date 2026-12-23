@@ -9,10 +9,12 @@
 mod commands;
 mod events;
 mod mini;
+mod past;
 mod player;
 mod popup;
 mod session;
 mod stats;
+mod suggest;
 mod tabs;
 
 pub use commands::command;
@@ -34,6 +36,10 @@ use tabs::Tab;
 const BAR_HEIGHT: i32 = 84;
 const BAR: &str = include_str!("../ui/bar.html");
 const READER: &str = include_str!("../ui/reader.html");
+const HISTORY_PAGE: &str = include_str!("../ui/history.html");
+/// The address of the page with the history.
+const HISTORY: &str = "lector:history";
+const HISTORY_ICON: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237a88a8' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.500V8l2.500 1.500'/%3E%3C/svg%3E";
 const ICON: &[u8] = include_bytes!("../../data/icon/lector-128.png");
 
 #[derive(Default)]
@@ -41,9 +47,18 @@ struct Shell {
     window: Option<Window>,
     bar: Option<BrowserView>,
     content: Option<Panel>,
+    /// How far the toolbar's page reaches over the tab's, for the list under the address.
+    list: i32,
     tabs: Vec<Tab>,
     front: usize,
     next: u32,
+    /// Goes up each time a tab comes to the front.
+    turn: u64,
+    /// The person wants no history kept; and wants the search engine asked while they type.
+    no_history: bool,
+    online: bool,
+    /// What is in the address field, as it was typed.
+    typed: String,
     /// Closed tabs, the last one last, for Ctrl + Shift + T.
     closed: Vec<Tab>,
     /// Views taken out of the window, freed once the event that took them is over.
@@ -128,10 +143,10 @@ fn ours(html: &str) -> String {
     format!("data:text/html;charset=utf-8;base64,{encoded}")
 }
 
-fn view(role: Role, url: &str, height: i32) -> Option<BrowserView> {
+fn view(role: Role, url: &str) -> Option<BrowserView> {
     let settings = BrowserSettings::default();
     let mut context = app::context(crate::fetch::Who::Person);
-    browser_view_create(Some(&mut client(role)), Some(&string(url)), Some(&settings), None, context.as_mut(), Some(&mut Pane::new(height, role == Role::Bar)))
+    browser_view_create(Some(&mut client(role)), Some(&string(url)), Some(&settings), None, context.as_mut(), Some(&mut Pane::new()))
 }
 
 /// Runs a script in a page of ours.
@@ -171,21 +186,14 @@ pub fn repaint() {
 }
 
 wrap_browser_view_delegate! {
-    struct Pane {
-        height: i32,
-        bar: bool,
-    }
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: 1200, height: self.height + if self.bar { stats::height() } else { 0 } }
-        }
-    }
+    struct Pane {}
+    impl ViewDelegate {}
     impl BrowserViewDelegate {
         fn browser_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
         }
         fn delegate_for_popup_browser_view(&self, _view: Option<&mut BrowserView>, _settings: Option<&BrowserSettings>, _client: Option<&mut Client>, _tools: i32) -> Option<BrowserViewDelegate> {
-            Some(Pane::new(600, false))
+            Some(Pane::new())
         }
         fn on_popup_browser_view_created(&self, _view: Option<&mut BrowserView>, new: Option<&mut BrowserView>, _tools: i32) -> i32 {
             new.map(|v| popup::show(v)).is_some() as i32
@@ -202,6 +210,15 @@ wrap_panel_delegate! {
         }
     }
     impl PanelDelegate {}
+}
+
+/// Puts the toolbar over the page. Its list lies on the page, which stays as it is; around the list one sees through.
+fn place() {
+    let (Some(window), Some(bar), Some(content), list, full) = with(|s| (s.window.clone(), s.bar.clone(), s.content.clone(), s.list, s.fullscreen)) else { return };
+    let Rect { width, height, .. } = window.bounds();
+    let top = if full { 0 } else { BAR_HEIGHT + stats::height() };
+    View::from(&content).set_bounds(Some(&Rect { x: 0, y: top, width, height: height - top }));
+    View::from(&bar).set_bounds(Some(&Rect { x: 0, y: 0, width, height: (top + list).min(height) }));
 }
 
 /// The person has come to one of lector's windows, or left it.
@@ -233,19 +250,20 @@ wrap_window_delegate! {
         fn minimum_size(&self, _view: Option<&mut View>) -> Size {
             Size { width: 420, height: 240 }
         }
+        fn on_layout_changed(&self, _view: Option<&mut View>, _bounds: Option<&Rect>) {
+            place();
+        }
     }
     impl PanelDelegate {}
     impl WindowDelegate {
         fn on_window_created(&self, window: Option<&mut Window>) {
             let Some(window) = window else { return };
-            let Some(bar) = view(Role::Bar, &ours(BAR), BAR_HEIGHT) else { return };
+            let Some(bar) = view(Role::Bar, &ours(BAR)) else { return };
             let Some(content) = panel_create(Some(&mut Content::new())) else { return };
             content.set_to_fill_layout();
-            let column = BoxLayoutSettings { cross_axis_alignment: AxisAlignment::STRETCH, ..Default::default() };
-            let layout = window.set_to_box_layout(Some(&column));
-            window.add_child_view(Some(&mut View::from(&bar)));
+            // The later one is above.
             window.add_child_view(Some(&mut View::from(&content)));
-            if let Some(layout) = layout { layout.set_flex_for_view(Some(&mut View::from(&content)), 1) }
+            window.add_child_view(Some(&mut View::from(&bar)));
             if let Some(icon) = image_create() {
                 icon.add_png(1.0, Some(ICON));
                 window.set_window_icon(Some(&mut icon.clone()));
@@ -255,6 +273,7 @@ wrap_window_delegate! {
             player::start();
             with(|s| (s.window, s.bar, s.content, s.size) = (Some(window.clone()), Some(bar), Some(content), self.size));
             window.show();
+            place();
             session::restore();
             match &self.url {
                 Some(url) => open(url, true),

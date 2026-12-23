@@ -106,23 +106,33 @@ pub fn get(url: &str, who: Who, allow_private: bool) -> Result<Fetched, String> 
     Err(format!("{url} redirects without end"))
 }
 
+/// Asks without a name: no cookies go, none are kept. Soon, or not at all.
+pub fn unnamed(url: &str) -> Option<Vec<u8>> {
+    let got = send(url, Who::Person, STOP_ON_REDIRECT, &[], Duration::from_secs(1)).ok()?;
+    (got.status == 200).then_some(got.body)
+}
+
 fn once(url: &str, who: Who) -> Result<Got, String> {
+    send(url, who, ALLOW_STORED_CREDENTIALS | STOP_ON_REDIRECT, &HEADERS, Duration::from_secs(30))
+}
+
+fn send(url: &str, who: Who, flags: i32, headers: &'static [(&str, &str)], wait: Duration) -> Result<Got, String> {
     let (send, receive) = mpsc::channel();
     let address = url.to_string();
     let request = ask(move || {
         let mut request = request_create()?;
         request.set_url(Some(&string(&address)));
-        request.set_flags(ALLOW_STORED_CREDENTIALS | STOP_ON_REDIRECT);
-        for (name, value) in HEADERS {
+        request.set_flags(flags);
+        for (name, value) in headers {
             request.set_header_by_name(Some(&string(name)), Some(&string(value)), 1);
         }
         let mut client = Receiver::new(Body::default(), Arc::new(Mutex::new(Some(send))));
         urlrequest_create(Some(&mut request), Some(&mut client), app::context(who).as_mut())
     })?
     .ok_or("the request could not start")?;
-    receive.recv_timeout(Duration::from_secs(30)).map_err(|_| {
+    receive.recv_timeout(wait).map_err(|_| {
         request.cancel();
-        format!("{url} did not answer in 30 s")
+        format!("{url} did not answer in {} s", wait.as_secs())
     })
 }
 

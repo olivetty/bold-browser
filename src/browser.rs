@@ -12,6 +12,8 @@ pub enum Role {
     Bar,
     /// The Agent view of a tab, a page of ours.
     Reader(u32),
+    /// A tab with the history, a page of ours.
+    History(u32),
     /// The page of a tab.
     Page(u32),
     /// A window that a page opened, such as a sign-in.
@@ -23,7 +25,7 @@ pub enum Role {
 impl Role {
     /// Our own pages, the only ones whose words are commands.
     fn ours(self) -> bool {
-        matches!(self, Role::Bar | Role::Reader(_))
+        matches!(self, Role::Bar | Role::Reader(_) | Role::History(_))
     }
 }
 
@@ -77,7 +79,7 @@ wrap_load_handler! {
         fn on_loading_state_change(&self, browser: Option<&mut Browser>, loading: i32, back: i32, forward: i32) {
             match self.role {
                 Role::Page(tab) => window::loading(tab, loading != 0, back != 0, forward != 0),
-                Role::Bar | Role::Reader(_) if loading == 0 => window::ready(self.role),
+                Role::Bar | Role::Reader(_) | Role::History(_) if loading == 0 => window::ready(self.role),
                 Role::Hidden { .. } => agent::loading(id(browser), loading != 0),
                 _ => {}
             }
@@ -111,7 +113,7 @@ wrap_load_handler! {
             let (message, url) = (text(message), text(url));
             match self.role {
                 Role::Hidden { .. } => agent::failed(id(browser), &message),
-                Role::Page(_) | Role::Popup => window::show_error(frame, &message, &url),
+                Role::Page(_) | Role::Popup => window::show_error(self.role, frame, &message, &url),
                 _ => {}
             }
         }

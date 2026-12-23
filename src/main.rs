@@ -7,6 +7,7 @@ mod browser;
 mod devtools;
 mod fetch;
 mod glue;
+mod history;
 mod mcp;
 mod memory;
 mod page;

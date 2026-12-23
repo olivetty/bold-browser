@@ -23,7 +23,9 @@ pub fn save() {
         let tabs: Vec<Value> = s.tabs.iter().filter(|t| !t.url.is_empty()).map(|t| json!({
             "url": t.url, "title": t.title, "icon": t.icon, "reader": t.reader, "before": t.before, "place": t.place,
         })).collect();
-        json!({ "window": [s.size.width, s.size.height, s.size.maximized], "tabs": tabs, "front": s.front, "shields_off": shields::sites_off(), "stats": stats::is_open(), "mini": !s.no_mini, "small": s.small })
+        // Blank tabs are not kept.
+        let front = s.tabs.iter().take(s.front).filter(|t| !t.url.is_empty()).count();
+        json!({ "window": [s.size.width, s.size.height, s.size.maximized], "tabs": tabs, "front": front, "shields_off": shields::sites_off(), "stats": stats::is_open(), "mini": !s.no_mini, "small": s.small, "history": !s.no_history, "online": s.online })
     });
     paths::write(&paths::session(), kept.to_string().as_bytes());
 }
@@ -48,6 +50,8 @@ pub fn restore() {
     with(|s| {
         s.no_mini = kept["mini"] == false;
         s.small = kept["small"] == true;
+        s.no_history = kept["history"] == false;
+        s.online = kept["online"] == true;
         for t in kept["tabs"].as_array().into_iter().flatten() {
             let word = |name: &str| t[name].as_str().unwrap_or_default().to_string();
             s.next += 1;
