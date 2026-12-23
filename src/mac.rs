@@ -12,7 +12,8 @@ use cef::sandbox::Sandbox;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSEvent, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy as Policy, NSApplicationDelegate, NSEvent, NSMenuItem};
+use objc2_foundation::{NSArray, NSURL};
 
 use crate::glue::on_ui;
 use crate::{agent, mcp, menu, window};
@@ -23,8 +24,9 @@ pub struct Chromium {
     _sandbox: Option<Sandbox>,
 }
 
-/// Loads Chromium. One of its helper processes locks itself in the sandbox first; the main one makes the application.
-pub fn load(args: &Args) -> Result<Chromium, String> {
+/// Loads Chromium. One of its helper processes locks itself in the sandbox first; the main one makes the application,
+/// with an icon in the Dock if it is to have a window.
+pub fn load(args: &Args, window: bool) -> Result<Chromium, String> {
     let program = env::current_exe().map_err(|e| e.to_string())?;
     let helper = env::args().any(|a| a.starts_with("--type="));
     let frameworks = program.parent().map(|p| p.join(if helper { "../../.." } else { "../Frameworks" }));
@@ -43,8 +45,16 @@ pub fn load(args: &Args) -> Result<Chromium, String> {
     if !helper {
         // SAFETY: the first to ask for the application decides its kind, and nothing has asked yet.
         let _: Retained<NSApplication> = unsafe { msg_send![Application::class(), sharedApplication] };
+        if !window { in_dock(false) }
     }
     Ok(Chromium { _library: library, _sandbox: sandbox })
+}
+
+/// Whether lector is among the applications of the desktop, with an icon in the Dock and a menu. Without a window it
+/// only reads for an agent, and is not. To be said before the window shows: it could not come forward otherwise.
+pub fn in_dock(is: bool) {
+    let Some(main) = MainThreadMarker::new() else { return };
+    NSApplication::sharedApplication(main).setActivationPolicy(if is { Policy::Regular } else { Policy::Accessory });
 }
 
 /// Puts the menu in its bar and listens to the Dock, once Chromium runs. The application does not keep what this returns: whoever calls must.
@@ -72,6 +82,16 @@ define_class!(
         fn reopen(&self, _app: &NSApplication, visible: Bool) -> Bool {
             if !visible.as_bool() { on_ui(|| window::show(None)) }
             Bool::new(visible.as_bool())
+        }
+
+        /// A link in another program, or a page in the Finder. More than these, from another program, is refused.
+        #[unsafe(method(application:openURLs:))]
+        fn open(&self, _app: &NSApplication, urls: &NSArray<NSURL>) {
+            for url in urls.iter().filter_map(|u| u.absoluteString()).map(|u| u.to_string()) {
+                if ["http:", "https:", "file:"].iter().any(|s| url.get(..s.len()).is_some_and(|u| u.eq_ignore_ascii_case(s))) {
+                    on_ui(|| window::show(Some(url)));
+                }
+            }
         }
 
         #[unsafe(method(applicationSupportsSecureRestorableState:))]

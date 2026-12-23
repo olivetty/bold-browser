@@ -1,6 +1,6 @@
 //! The card in the corner and the icon in the top bar, for what plays: a small program of ours, `lector-card`, which this
 //! starts with the window and speaks with, a line of JSON each way. It learns the title, the time and the rest from
-//! Chromium's own media controls (MPRIS); here, only what those do not know: whether the person is away from what plays,
+//! Chromium's own media controls (MPRIS, or `now.rs` on a Mac); here, only what those do not know: whether the person is away from what plays,
 //! and the pictures of its video.
 
 use std::cell::RefCell;
@@ -40,7 +40,9 @@ thread_local!(static LINE: RefCell<Line> = RefCell::default());
 
 /// Starts the card. It waits, unseen, until something plays.
 pub fn start() {
-    let Ok(program) = env::current_exe().map(|p| p.with_file_name("lector-card")) else { return };
+    // On a Mac it is an application of its own, or the system would take it for lector.
+    let place = if cfg!(target_os = "macos") { "../Frameworks/lector Card.app/Contents/MacOS/lector Card" } else { "lector-card" };
+    let Ok(program) = env::current_exe().map(|p| p.with_file_name(place)) else { return };
     let name = format!("org.mpris.MediaPlayer2.chromium.instance{}", std::process::id());
     let mut child = match Command::new(program).arg(name).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() {
         Ok(child) => child,
@@ -75,6 +77,8 @@ fn ended() {
 
 /// Ends it, with the window.
 pub fn stop() {
+    #[cfg(target_os = "macos")]
+    super::now::follow(false);
     LINE.with_borrow_mut(|l| *l = Line { asks: l.asks + 1, ..Line::default() });
 }
 
@@ -85,6 +89,12 @@ pub fn tell() {
         let left = s.tabs.iter().any(|t| t.plays && Some(t.id) != front);
         json!({ "on": !s.no_mini, "away": s.hidden || left || s.active.is_none(), "small": s.small })
     });
+    // Before the card hears that it is wanted, so that it does not come for what no longer plays.
+    #[cfg(target_os = "macos")]
+    {
+        let wanted = |told: &Value| told["away"] == true && told["on"] == true;
+        if LINE.with_borrow(|l| l.card.is_some() && wanted(&l.told) != wanted(&now)) { super::now::follow(wanted(&now)) }
+    }
     LINE.with_borrow_mut(|l| {
         if l.told == now { return }
         if l.card.as_ref().is_some_and(|c| c.try_send(now.clone()).is_ok()) { l.told = now }
@@ -109,7 +119,7 @@ fn told(said: &Value) {
         }
         // For a page that gives no picture, Chromium tells the desktop its own logo.
         "look" => if let Some(id) = mini::heard() {
-            mini::ask(id, |said| send(json!({ "art": said["art"], "level": said["level"], "hushed": said["hushed"] })));
+            mini::ask(id, |said| { send(json!({ "art": said["art"], "level": said["level"], "hushed": said["hushed"] })); });
         },
         "tune" => if let Some(id) = mini::heard() { mini::tune(id, said["level"].as_f64().unwrap_or(1.0), said["hushed"] == true) },
         "small" => {
@@ -118,6 +128,8 @@ fn told(said: &Value) {
             tell();
         }
         "quit" => mini::quit(),
+        #[cfg(target_os = "macos")]
+        "media" => super::now::order(said),
         what => mini::told(what),
     }
 }
@@ -182,7 +194,7 @@ fn step(asks: u32, id: u32, browser: i32, frame: Option<String>, draws: String, 
         on_ui(move || {
             if !is_current(asks) { return step(asks, id, browser, frame, draws, false) }
             let picture = drawn.as_str().and_then(|d| d.strip_prefix("data:image/jpeg;base64,"));
-            if let Some(picture) = picture { send(json!({ "frame": picture })) }
+            if let Some(picture) = picture { send(json!({ "frame": picture })); }
             if drawn == false {
                 send(json!({ "frame": null }));
                 // The page may have changed its video for another.
@@ -195,6 +207,7 @@ fn step(asks: u32, id: u32, browser: i32, frame: Option<String>, draws: String, 
     });
 }
 
-fn send(what: Value) {
-    LINE.with_borrow(|l| if let Some(card) = &l.card { let _ = card.try_send(what); });
+/// Whether there was a place for it.
+pub fn send(what: Value) -> bool {
+    LINE.with_borrow(|l| l.card.as_ref().is_some_and(|card| card.try_send(what).is_ok()))
 }

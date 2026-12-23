@@ -64,7 +64,7 @@ tools/install.sh
 ```
 
 It builds lector, downloads Chromium ([CEF](https://github.com/chromiumembedded/cef)), and installs both for your user, with an icon. On
-Ubuntu it asks for your password once, for the permission that Chromium's sandbox needs.
+Ubuntu it asks for your password once, for the permission that Chromium's sandbox needs. On a Mac it puts lector in Applications, for this Mac only.
 
 ### Two Chromiums
 
@@ -120,7 +120,8 @@ which Ubuntu has.
 With the window closed, lector ends when you close the card, or after five minutes of silence. `Ctrl` + `Q` and `lector --close` end it whatever
 plays, and so does closing the window once you turn off *Keep playing when I leave*, with a right click on the toolbar.
 
-Tried on GNOME 50, with nothing to install or to turn on. The card needs X11 or XWayland, which nearly every desktop has.
+Tried on GNOME 50, with nothing to install or to turn on. The card needs X11 or XWayland, which nearly every desktop has. On a Mac it needs nothing; the icon in the
+menu bar for what plays is the system's own there.
 
 ## For agents
 
@@ -179,7 +180,7 @@ On a Mac the keys are with `Cmd`, and its menu lists them: `Cmd` + `[` `]` back 
 - No Widevine: Netflix and Spotify do not play.
 - No extensions, no sync, no saved passwords or bookmarks yet.
 - No warning of dangerous sites: Google's service for that needs a key that lector has not.
-- Linux only, for now. A Mac version is begun: it opens pages, with a menu and the keys of a Mac, and has no card, no updates and no H.264 yet.
+- Linux only, for now. A Mac version is begun: it opens pages, with a menu and the keys of a Mac and the card, and links from other programs; it has no updates and no H.264 yet.
 
 ## More
 

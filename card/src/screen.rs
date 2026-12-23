@@ -14,18 +14,9 @@ use x11rb::protocol::Event as X;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::Event;
+use crate::{Event, Mouse};
 
 type Try<T> = Result<T, Box<dyn std::error::Error>>;
-
-pub enum Mouse {
-    /// Over this point of the window, or gone.
-    At(Option<(f32, f32)>),
-    Down,
-    Up,
-    /// The wheel, up or down.
-    Wheel(bool),
-}
 
 pub struct Screen {
     x: Arc<RustConnection>,
@@ -35,6 +26,11 @@ pub struct Screen {
     place: (i32, i32, u16, u16),
     /// How many of the screen's pixels are one of ours.
     pub scale: f32,
+}
+
+/// Runs the card, which needs no thread of its own here.
+pub fn run(work: fn()) {
+    work();
 }
 
 fn number(x: &RustConnection, root: Window, name: &str) -> Try<Vec<u32>> {
@@ -82,8 +78,8 @@ impl Screen {
                     X::ButtonPress(e) if matches!(e.detail, 4 | 5) => Event::Mouse(Mouse::Wheel(e.detail == 4)),
                     X::ButtonRelease(e) if e.detail == 1 => Event::Mouse(Mouse::Up),
                     X::Expose(_) => Event::Draw,
-                    X::PropertyNotify(e) if e.window == root => Event::Place,
-                    X::RandrScreenChangeNotify(_) => Event::Place,
+                    X::PropertyNotify(e) if e.window == root => Event::Draw,
+                    X::RandrScreenChangeNotify(_) => Event::Draw,
                     _ => continue,
                 };
                 if tell.send(said).is_err() { break }

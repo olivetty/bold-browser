@@ -17,6 +17,8 @@
 	<key>LSEnvironment</key><dict><key>MallocNanoZone</key><string>0</string></dict>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+	<!-- Without its text, the system ends whoever asks. Chromium asks for Bluetooth when a site offers a passkey, as Google does. -->
+	<key>NSBluetoothAlwaysUsageDescription</key><string>A site you have open offers a passkey, which may be on your phone.</string>
 	<key>NSCameraUsageDescription</key><string>A site you have open asks for the camera.</string>
 	<key>NSMicrophoneUsageDescription</key><string>A site you have open asks for the microphone.</string>
 </dict>

@@ -1,6 +1,7 @@
 //! Lines of text, each made once into a picture: letters are slow to shape, and the card is drawn many times a second.
 
 use std::collections::HashMap;
+#[cfg(not(target_os = "macos"))]
 use std::process::Command;
 
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
@@ -26,7 +27,10 @@ pub struct Text {
 impl Text {
     pub fn new() -> Text {
         let mut fonts = FontSystem::new();
+        #[cfg(target_os = "macos")]
+        fonts.db_mut().set_sans_serif_family("Helvetica Neue");
         // The computer's own choice, which the fonts' files do not tell.
+        #[cfg(not(target_os = "macos"))]
         if let Ok(said) = Command::new("fc-match").args(["-f", "%{family[0]}", "sans-serif"]).output() && let Ok(family) = String::from_utf8(said.stdout) && !family.is_empty() {
             fonts.db_mut().set_sans_serif_family(family);
         }

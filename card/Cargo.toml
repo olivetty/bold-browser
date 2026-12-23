@@ -9,8 +9,19 @@ description = "The card in the corner and the icon in the top bar, for what lect
 base64 = "0.23.1"
 cosmic-text = "0.19.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
-ksni = { version = "0.3.9", default-features = false, features = ["blocking", "async-io"] }
 serde_json = "1"
 tiny-skia = "0.12.0"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ksni = { version = "0.3.9", default-features = false, features = ["blocking", "async-io"] }
 x11rb = { version = "0.14.0", features = ["randr", "shape"] }
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"

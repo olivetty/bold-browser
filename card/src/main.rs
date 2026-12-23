@@ -8,12 +8,17 @@
 //!   video that wide, none for 0; `"small"` for the square, or the card again; `"look"` for what the page gives; `"tune"`
 //!   with a level, to make it as loud.
 //!
-//! The title, the time and the buttons are Chromium's own media controls (`media.rs`).
+//! The title, the time and the buttons are Chromium's own media controls (`player.rs`). On a Mac there is no icon: the system
+//! has one of its own in the menu bar for what plays.
 
 mod draw;
 mod media;
+#[cfg_attr(target_os = "macos", path = "mac/player.rs")]
+mod player;
+#[cfg_attr(target_os = "macos", path = "mac/screen.rs")]
 mod screen;
 mod text;
+#[cfg(not(target_os = "macos"))]
 mod tray;
 
 use std::io::{BufRead, Write};
@@ -23,13 +28,14 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+#[cfg(not(target_os = "macos"))]
 use ksni::blocking::Handle;
 use serde_json::{Value, json};
 use tiny_skia::{IntSize, Pixmap};
 
 use draw::{Look, Painter, Part, Places};
 use media::{Do, Now, SECOND};
-use screen::{Mouse, Screen};
+use screen::Screen;
 
 const GAP: f32 = 16.0;
 /// Between two windows there is a moment with neither.
@@ -45,7 +51,17 @@ pub enum Act {
     Play,
     Next,
     Previous,
+    #[cfg(not(target_os = "macos"))]
     Quit,
+}
+
+pub enum Mouse {
+    /// Over this point of the window, or gone.
+    At(Option<(f32, f32)>),
+    Down,
+    Up,
+    /// The wheel, up or down.
+    Wheel(bool),
 }
 
 pub enum Event {
@@ -54,8 +70,10 @@ pub enum Event {
     Now(Option<Now>),
     At(i64),
     Mouse(Mouse),
+    #[cfg(not(target_os = "macos"))]
     Act(Act),
-    Place,
+    /// The screen has changed.
+    #[cfg(not(target_os = "macos"))]
     Draw,
 }
 
@@ -65,6 +83,7 @@ struct Card {
     screen: Option<Screen>,
     /// Made when the card is first seen: it reads the computer's fonts.
     painter: Option<Painter>,
+    #[cfg(not(target_os = "macos"))]
     icon: Option<Handle<tray::Icon>>,
     now: Option<Now>,
     on: bool,
@@ -199,9 +218,10 @@ impl Card {
         if self.seen.is_some() && self.now.as_ref().map(|n| &n.title) != now.as_ref().map(|n| &n.title) { say(json!({ "do": "look" })) }
         let art = now.as_ref().map(|n| n.art.clone()).unwrap_or_default();
         if self.cover.as_ref().is_none_or(|(of, _)| *of != art) {
-            self.cover = std::fs::read(&art).ok().and_then(|b| picture(&b)).map(|p| (art, p));
+            self.cover = player::cover(&art).and_then(|b| picture(&b)).map(|p| (art, p));
             if self.seen.is_some() { say(json!({ "do": "look" })) }
         }
+        #[cfg(not(target_os = "macos"))]
         match (&now, &self.icon) {
             (now, Some(icon)) => { icon.update(|i| i.change(now)); }
             (Some(now), None) => self.icon = tray::Icon::show(now, &self.tell),
@@ -216,6 +236,7 @@ impl Card {
         let has = |f: fn(&Now) -> bool| self.now.as_ref().is_some_and(f);
         let order = match act {
             Act::Home => return say(json!({ "do": "home" })),
+            #[cfg(not(target_os = "macos"))]
             Act::Quit => return say(json!({ "do": "quit" })),
             Act::Play => Do::PlayPause,
             // Where a site has no other song, ten seconds.
@@ -325,20 +346,30 @@ impl Card {
 }
 
 fn main() {
+    screen::run(run);
+}
+
+fn run() {
     let Some(name) = std::env::args().nth(1) else { return eprintln!("lector-card is started by lector, with the name of its media controls") };
     let (tell, events) = channel();
     let said = tell.clone();
     thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
-            if let Ok(value) = serde_json::from_str(&line) && said.send(Event::Said(Some(value))).is_err() { return }
+            let Ok(value) = serde_json::from_str(&line) else { continue };
+            #[cfg(target_os = "macos")]
+            if let Some(event) = player::heard(&value) {
+                let _ = said.send(event);
+                continue;
+            }
+            if said.send(Event::Said(Some(value))).is_err() { return }
         }
         let _ = said.send(Event::Said(None));
     });
-    let player = media::follow(name, tell.clone());
+    let player = player::follow(name, tell.clone());
     let screen = Screen::new(tell.clone()).inspect_err(|e| eprintln!("lector-card: no card: {e}")).ok();
     let mut card = Card {
-        tell, player, screen, painter: None, icon: None, now: None, on: false, away: false, settles: None, seen: None, goes: None, at: 0, read_at: Instant::now(),
+        tell, player, screen, painter: None, #[cfg(not(target_os = "macos"))] icon: None, now: None, on: false, away: false, settles: None, seen: None, goes: None, at: 0, read_at: Instant::now(),
         cover: None, covered: false, icon_drawn: picture(include_bytes!("../../data/icon/lector-128.png")), frame: None, large: false, small: false, watched: 0, mouse: None, dragged: None,
         level: None, hushed: false, tuned: None, held: false,
     };
@@ -353,8 +384,10 @@ fn main() {
                 Ok(Event::Now(now)) => card.changed(now),
                 Ok(Event::At(at)) => (card.at, card.read_at) = (at, Instant::now()),
                 Ok(Event::Mouse(mouse)) => card.mouse(mouse),
+                #[cfg(not(target_os = "macos"))]
                 Ok(Event::Act(act)) => card.act(act),
-                Ok(Event::Place | Event::Draw) => {}
+                #[cfg(not(target_os = "macos"))]
+                Ok(Event::Draw) => {}
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }

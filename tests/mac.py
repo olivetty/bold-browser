@@ -1,86 +1,51 @@
 """The window on a Mac: its menu and its keys, given from the inside (press.m): python3 tests/mac.py [FOLDER FOR PICTURES]"""
-import json
-import os
+import atexit
 import pathlib
-import socket
+import plistlib
 import subprocess
 import sys
 import time
-import urllib.parse
 
-from lector import BIN, PAGES, Checks, home, running, site, until
+from lector import BIN, PAGES, Agent, Checks, home, running, site, until
+from pressed import Pressed, end
 
 # What the page is asked shows in its title. Nothing is really copied: the clipboard is the person's.
 PAGES["/edit"] = """<title>Edit</title><textarea id=t autofocus>some words</textarea><script>
     for (const what of ['copy', 'cut', 'paste']) addEventListener(what, e => { e.preventDefault(); document.title = 'Asked to ' + what; });
     addEventListener('select', () => document.title = 'Selected ' + (t.selectionEnd - t.selectionStart));
     t.focus();</script>"""
-CODES = {"a": 0, "f": 3, "z": 6, "x": 7, "c": 8, "v": 9, "q": 12, "w": 13, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "9": 25, "=": 24, "-": 27, "0": 29,
-         "]": 30, "u": 32, "[": 33, "i": 34, "l": 37, "\r": 36, "\t": 48, "\x1b": 53, "\uf70f": 111}
 
 check = Checks()
 folder, env = home()
-folder = folder.resolve()
+atexit.register(end, folder)
 base = site()
 pictures = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else folder)
-library = folder / "press.dylib"
-subprocess.run(["clang", "-dynamiclib", "-fobjc-arc", "-Wno-deprecated-declarations", "-framework", "AppKit", "-framework", "Carbon", "-framework", "QuartzCore", str(pathlib.Path(__file__).with_name("press.m")), "-o", str(library)], check=True)
 
 
-class Lector:
-    def __init__(self, *args):
-        door = folder / "press.sock"
-        door.unlink(missing_ok=True)
-        with open(folder / "log", "a") as log:
-            self.p = subprocess.Popen([BIN, "--use-mock-keychain", *args], env=dict(env, DYLD_INSERT_LIBRARIES=str(library), LECTOR_PRESS=str(door)), stdout=log, stderr=log)
-        self.s = socket.socket(socket.AF_UNIX)
-        until(lambda: not self.s.connect_ex(str(door)))
-        self.s.settimeout(10)
-        self.lines = self.s.makefile("rw")
-        until(lambda: self.windows() != [""])
-        time.sleep(1)
-
-    def say(self, line):
-        self.lines.write(line + "\n")
-        self.lines.flush()
-        return self.lines.readline().strip()
-
-    def key(self, text, held="-"):
-        self.say(f"key {held} {CODES.get(text.lower(), 0)} {urllib.parse.quote(text)}")
-        time.sleep(0.25)
-
-    def type(self, text):
-        for letter in text:
-            self.say(f"key - {CODES.get(letter, 0)} {urllib.parse.quote(letter)}")
-
-    def go(self, where):
-        self.key("l", "c")
-        self.type(base + where)
-        self.key("\r")
-
-    def windows(self):
-        return self.say("windows").split("|")
+def Lector(*args):
+    return Pressed(folder, env, base, *args)
 
 
 def session():
-    try:
-        return json.loads((folder / "session.json").read_text())
-    except (OSError, ValueError):
-        return {"tabs": [], "front": 0}
+    return m.session()
 
 
 def titles():
-    return [t["title"] for t in session()["tabs"]]
+    return m.titles()
 
 
 def front():
-    s = session()
-    return s["tabs"][s["front"]]["title"] if s["front"] < len(s["tabs"]) else None
+    return m.front()
 
 
 def becomes(name, what, wanted, seconds=6):
     check(name, until(lambda: what() == wanted, seconds), (what(), wanted))
 
+
+# The system ends a program that asks for one of these without a text; when lector is started from here it asks another in lector's place.
+info = plistlib.loads((pathlib.Path(BIN).parent.parent / "Info.plist").read_bytes())
+for what in ["BluetoothAlways", "Camera", "Microphone"]:
+    check(f"why lector may want {what}", info.get(f"NS{what}UsageDescription"))
 
 m = Lector(base + "/other")
 becomes("the first page", titles, ["Other"])
@@ -104,6 +69,16 @@ m.key("w", "c")
 becomes("Cmd+W closes one tab", titles, ["Other"])
 m.key("t", "cs")
 becomes("Cmd+Shift+T brings it back", titles, ["Other", "Long"])
+
+# From another program.
+check("lector opens links and pages", {s for t in info.get("CFBundleURLTypes", []) for s in t["CFBundleURLSchemes"]} == {"http", "https"} and info.get("CFBundleDocumentTypes"))
+m.say("open " + base + "/tall")
+becomes("a link in another program: a tab in front", lambda: (titles(), front()), (["Other", "Long", "Tall"], "Tall"))
+m.say("open javascript:alert(1)")
+time.sleep(1)
+check("and nothing but a link", titles() == ["Other", "Long", "Tall"], titles())
+m.key("w", "c")
+becomes("closed again", titles, ["Other", "Long"])
 
 # The page.
 m.go("/tall")
@@ -159,4 +134,34 @@ m = Lector()
 becomes("the tabs come back", lambda: [t["url"] for t in session()["tabs"]], tabs)
 m.say("quit")
 check("Quit from the Dock", until(lambda: m.p.poll() is not None, 10) is not None, m.p.poll())
+
+
+# An agent's lector is not among the applications of the desktop. This one is started by the agent, and the system is asked.
+def kind():
+    return [subprocess.run(["lsappinfo", "info", "-only", "ApplicationType", str(p)], capture_output=True, text=True).stdout.strip() for p in running(folder)]
+
+
+until(lambda: not running(folder), 5)
+agent = Agent(env, "--allow-private")
+check("an agent's lector reads", "A second page" in agent.call("read", url=base + "/other"))
+check("and has no icon in the Dock", kind() == ['"ApplicationType"="UIElement"'], kind())
+agent.end()
+until(lambda: not running(folder), 10)
+
+# It is one while it has a window.
+m = Lector("--background")
+agent = Agent(env, "--allow-private")
+agent.call("read", url=base + "/other")
+check("no window, no icon, and not in front", (m.windows(), m.say("dock")) == ([""], "none 0"), (m.windows(), m.say("dock")))
+m.say("reopen")
+check("its icon opens the window", until(lambda: m.windows() != [""], 8), m.windows())
+said = until(lambda: m.say("dock").startswith("icon ") and m.say("dock"), 3)
+check("with an icon, and in front", said and said != "icon 0", m.say("dock"))
+time.sleep(1)
+m.key("q", "c")
+check("Cmd+Q closes the window", until(lambda: m.windows() == [""], 8), m.windows())
+check("and takes the icon away", until(lambda: m.say("dock").startswith("none"), 3), m.say("dock"))
+check("the agent goes on", m.p.poll() is None and "Chapter 1" in agent.call("read", url=base + "/long"), m.p.poll())
+agent.end()
+check("and lector ends with it", until(lambda: m.p.poll() is not None, 10) is not None, m.p.poll())
 check.done()

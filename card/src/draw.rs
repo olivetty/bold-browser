@@ -266,8 +266,8 @@ fn empty(w: u32, h: u32, places: &Places, scale: f32) -> Option<Pixmap> {
     let (width, height) = (places.width, places.height);
     let mut made = Pixmap::new(w, h)?;
     let mut paint = Paint { anti_alias: true, ..Default::default() };
-    // Rings, each a little larger and paler, are soft enough for a shadow and need no blur.
-    let rings = 18;
+    // Rings, each a little larger and paler, are soft enough for a shadow and need no blur. A Mac makes its own.
+    let rings = if cfg!(target_os = "macos") { 0 } else { 18 };
     for ring in 0..rings {
         let out = SHADOW - 4.0 - ring as f32;
         paint.set_color(Color::from_rgba(0.0, 0.0, 0.0, 0.004 + 0.0022 * ring as f32)?);

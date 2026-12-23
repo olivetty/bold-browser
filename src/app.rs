@@ -140,7 +140,7 @@ fn only(told: impl Fn() -> bool) -> Result<Option<File>, String> {
 pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
     let args = args::Args::new();
     #[cfg(target_os = "macos")]
-    let _chromium = crate::mac::load(&args)?;
+    let _chromium = crate::mac::load(&args, matches!(start, Start::Window(_)))?;
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let mut app = Lector::new(start);
     let code = execute_process(Some(args.as_main_args()), Some(&mut app), std::ptr::null_mut());

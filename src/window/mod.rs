@@ -9,9 +9,12 @@
 mod commands;
 mod events;
 mod mini;
+#[cfg(target_os = "macos")]
+mod now;
 mod past;
 mod player;
 mod popup;
+mod processes;
 mod session;
 mod stats;
 mod suggest;
@@ -142,6 +145,8 @@ pub fn show(url: Option<String>) {
         }
         (None, url) => {
             theme::start();
+            #[cfg(target_os = "macos")]
+            crate::mac::in_dock(true);
             window_create_top_level(Some(&mut Frame_::new(url, session::size())));
         }
     }
@@ -351,6 +356,8 @@ wrap_window_delegate! {
             let old = with(std::mem::take);
             drop(old);
             // An agent may still be reading: then lector stays, without a window.
+            #[cfg(target_os = "macos")]
+            crate::mac::in_dock(false);
             agent::quit_if_idle();
         }
         fn window_runtime_style(&self) -> RuntimeStyle {

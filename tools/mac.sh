@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo build --release
+cargo build --release --package lector --package lector-card
 built="${CARGO_TARGET_DIR:-target}/release"
 framework="Chromium Embedded Framework.framework"
 # Chromium: where CEF_PATH says, or where the build has just downloaded it.
@@ -16,14 +16,17 @@ app=dist/lector.app
 new=dist/.new.app
 rm -rf "$new"
 
-# One application: FOLDER NAME ID. A copy costs no room on the disk (`cp -c`).
+# One application: FOLDER NAME ID [PROGRAM]. A copy costs no room on the disk (`cp -c`).
 make() {
     mkdir -p "$1/Contents/MacOS"
-    cp -c "$built/lector" "$1/Contents/MacOS/$2"
+    cp -c "$built/${4:-lector}" "$1/Contents/MacOS/$2"
     sed "s|@NAME@|$2|; s|@ID@|$3|; s|@VERSION@|$version|" data/mac/Info.plist > "$1/Contents/Info.plist"
 }
 
 make "$new" lector "$id"
+# What it opens from other programs; its helpers open nothing.
+plutil -insert CFBundleURLTypes -json '[{"CFBundleURLName": "Web page", "CFBundleTypeRole": "Viewer", "CFBundleURLSchemes": ["http", "https"]}]' "$new/Contents/Info.plist"
+plutil -insert CFBundleDocumentTypes -json '[{"CFBundleTypeName": "Web page", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.html", "public.xhtml"]}]' "$new/Contents/Info.plist"
 mkdir -p "$new/Contents/Resources" "$new/Contents/Frameworks"
 cp -Rc "$cef/$framework" "$new/Contents/Frameworks/"
 # Chromium looks for these names, each for another kind of process.
@@ -32,6 +35,9 @@ for kind in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
     make "$helper" "lector Helper$kind" "$id.helper"
     plutil -insert LSUIElement -bool true "$helper/Contents/Info.plist"
 done
+card="$new/Contents/Frameworks/lector Card.app"
+make "$card" "lector Card" "$id.card" lector-card
+plutil -insert LSUIElement -bool true "$card/Contents/Info.plist"
 
 icons=$(mktemp -d)/lector.iconset
 mkdir "$icons"

@@ -4,6 +4,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# On a Mac it is one application, moved among the others: tools/install.sh [FOLDER]
+if [ "$(uname)" = Darwin ]; then
+    app="${1:-/Applications}/lector.app"
+    # Chromium starts more of its processes from there for as long as it runs: they must stay of one version.
+    ! pgrep -qf "^$app/Contents/MacOS/lector" || { echo "install: lector runs. Quit it with Cmd + Q, then try again." >&2; exit 1; }
+    tools/mac.sh
+    rm -rf "$app"
+    mv dist/lector.app "$app"
+    echo "Installed: $app. At its first start macOS asks for your password, for the key that keeps your cookies."
+    exit
+fi
+
 lib="$HOME/.local/lib/lector"
 bin="$HOME/.local/bin/lector"
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
