@@ -15,7 +15,7 @@ use crate::manifest::{Item, Manifest, copy, is};
 use crate::versions::{Mark, Version, Versions};
 
 /// Where our releases are. The files of all versions are in one of their own, `updates`, by what is in them. Tests build with their own.
-const SOURCE: &str = match option_env!("BOLD_UPDATES") { Some(url) => url, None => "https://github.com/olivetty/lector/releases" };
+const SOURCE: &str = match option_env!("BOLD_UPDATES") { Some(url) => url, None => "https://github.com/olivetty/bold-browser/releases" };
 
 /// The version to start next, if it is newer than the one that `runs`.
 pub fn update(versions: &Versions, runs: Option<Version>) -> Result<Option<Version>, String> {

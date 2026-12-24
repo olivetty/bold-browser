@@ -12,7 +12,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "A light browser on Chromium: tabs that sleep for people, pages as Markdown for agents"
-repository = "https://github.com/olivetty/lector"
+repository = "https://github.com/olivetty/bold-browser"
 
 [dependencies]
 adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }

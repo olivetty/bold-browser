@@ -46,7 +46,7 @@ const READER: &str = include_str!("../ui/reader.html");
 const HISTORY_PAGE: &str = include_str!("../ui/history.html");
 /// The address of the page with the history.
 const HISTORY: &str = "bold:history";
-const HISTORY_ICON: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237a88a8' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.500V8l2.500 1.500'/%3E%3C/svg%3E";
+const HISTORY_ICON: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888888' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.500V8l2.500 1.500'/%3E%3C/svg%3E";
 const ICON: &[u8] = include_bytes!("../../data/icon/bold-128.png");
 
 #[derive(Default)]

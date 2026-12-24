@@ -1,11 +1,11 @@
 Package: bold-browser
 Version: @VERSION@
 Architecture: amd64
-Maintainer: The Bold Browser <https://github.com/olivetty/lector/issues>
+Maintainer: The Bold Browser <https://github.com/olivetty/bold-browser/issues>
 Installed-Size: @SIZE@
 Section: web
 Priority: optional
-Homepage: https://github.com/olivetty/lector
+Homepage: https://github.com/olivetty/bold-browser
 Provides: www-browser
 Conflicts: lector-browser
 Replaces: lector-browser

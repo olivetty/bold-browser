@@ -36,7 +36,7 @@ fn apply(dark: bool) {
 
 /// What is behind a tab with no page: the toolbar's color.
 pub fn background() -> u32 {
-    if DARK.load(Ordering::Relaxed) { 0xFF2A2D34 } else { 0xFFFFFFFF }
+    if DARK.load(Ordering::Relaxed) { 0xFF262626 } else { 0xFFFFFFFF }
 }
 
 #[cfg(target_os = "macos")]

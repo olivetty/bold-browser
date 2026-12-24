@@ -3,7 +3,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Bold</title>
 <style>
-  :root { color-scheme: light dark; --strip: light-dark(#dfe3ea, #1b1d22); --bar: light-dark(#fff, #2a2d34); --text: light-dark(#1c2230, #e8eaf0); --dim: light-dark(#5d6577, #9aa1b2); --field: light-dark(#eef0f5, #1d2026); --hover: light-dark(#0000000f, #ffffff17); --accent: light-dark(#2563d9, #7aa7ff); }
+  /* The icon's lime, under black; as a letter or a line on white it could not be seen, so there it is darker (--accent). */
+  :root { color-scheme: light dark; --strip: light-dark(#e3e3e0, #141414); --bar: light-dark(#fff, #262626); --text: light-dark(#1a1a1a, #ededed); --dim: light-dark(#636363, #a3a3a3); --field: light-dark(#f0f0ed, #171717); --hover: light-dark(#0000000f, #ffffff17); --lime: #d2fd17; --accent: light-dark(#566c00, var(--lime)); }
   * { box-sizing: border-box; margin: 0; }
   body { overflow: hidden; color: var(--text); font: 13px system-ui, sans-serif; user-select: none; }
   /* No page to see through to. */
@@ -51,11 +52,11 @@
   #hint { position: absolute; right: 6px; top: 5px; padding: 3px 10px; border-radius: 11px; background: var(--bar); color: var(--dim); font-size: 12px; white-space: nowrap; pointer-events: none; }
   #hint:empty, #pill:empty { display: none; }
   #hint b, .keys { padding: 0 5px; border: 1px solid light-dark(#0003, #fff3); border-radius: 5px; font-size: 11px; font-weight: 500; }
-  #pill { position: absolute; left: 5px; top: 4px; height: 24px; padding: 0 11px; border-radius: 12px; background: var(--accent); color: var(--bar); font-size: 13px; line-height: 24px; }
+  #pill { position: absolute; left: 5px; top: 4px; height: 24px; padding: 0 11px; border-radius: 12px; background: var(--lime); color: #000; font-size: 13px; line-height: 24px; }
   #list { position: absolute; display: none; padding: 6px; border: 1px solid light-dark(#0002, #fff2); border-radius: 16px; background: var(--bar); box-shadow: 0 10px 28px #0006; }
   #list.open { display: block; }
   .pick { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 8px 0 12px; border-radius: 10px; font-size: 14px; }
-  .pick.chosen { background: light-dark(#2563d91c, #7aa7ff26); }
+  .pick.chosen { background: light-dark(#d2fd1766, #d2fd1718); }
   .pick .icon { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; background: var(--hover); color: var(--dim); font-size: 11px; font-weight: 600; text-transform: uppercase; }
   .pick img.icon, .pick .icon:has(svg) { background: none; }
   .pick .title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -74,10 +75,10 @@
   #stats.open { display: flex; }
   #stats b { color: var(--text); font-weight: 600; }
   #stats button { margin-left: auto; padding: 0 10px; height: 24px; }
-  #update { display: none; padding: 0 12px; border-radius: 16px; background: #1f9d63; color: #fff; }
+  #update { display: none; padding: 0 12px; border-radius: 16px; background: var(--lime); color: #000; }
   #update.on { display: block; }
   #reader { padding: 0 11px; border: 1px solid light-dark(#0002, #fff2); border-radius: 16px; }
-  #reader.on { background: var(--accent); color: var(--bar); border-color: transparent; }
+  #reader.on { background: var(--lime); color: #000; border-color: transparent; }
 </style>
 <div id="strip"><div id="tabs" role="tablist"></div><button id="new" title="New tab (Ctrl+T)"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
   <div id="window"><button data-do="minimize" title="Minimize"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button><button data-do="maximize" title="Maximize"><svg viewBox="0 0 12 12"><path id="square" d="M2 2h8v8H2z"/></svg></button><button data-do="close-window" title="Close the window"><svg viewBox="0 0 12 12"><path d="m2 2 8 8M10 2l-8 8"/></svg></button></div></div>

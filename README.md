@@ -43,7 +43,7 @@ Of 15 well-known sites, an agent read 11 without a browser, in about a second or
 
 Bold runs on Linux: Ubuntu 22.04 and newer, and what is made from it, on 64-bit Intel and AMD computers.
 
-1. Download `bold.deb` from [the latest release](https://github.com/olivetty/lector/releases/latest).
+1. Download `bold.deb` from [the latest release](https://github.com/olivetty/bold-browser/releases/latest).
 2. Open it, or run `sudo apt install ./bold.deb`.
 
 That is once. After that Bold updates itself: it downloads a new version while you work, only the files that have changed,
@@ -61,8 +61,8 @@ place, and the first start brings your tabs, history and sign-ins along.
 You need Rust, CMake and Ninja.
 
 ```bash
-git clone https://github.com/olivetty/lector.git
-cd lector
+git clone https://github.com/olivetty/bold-browser.git
+cd bold-browser
 tools/install.sh
 ```
 
