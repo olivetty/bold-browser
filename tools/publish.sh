@@ -23,7 +23,7 @@ echo "$(wc -w <<< "$missing") files go up, of $(ls "$out/updates" | wc -l)."
 
 if [ -n "$mac" ]; then
     gh release view "$mac" > /dev/null 2>&1 || gh release create "$mac" --prerelease --latest=false --target "$commit" --title "The Bold Browser for Mac" \
-        --notes "The last version for a Mac with this kind of processor. Bold updates itself from here."
+        --notes "The last version for a Mac with this kind of processor. Bold updates itself from here. It is signed by us but not yet known to Apple, so macOS refuses its first start until you allow it in System Settings, Privacy & Security."
     # Between the list and its signature they do not match, and whoever asks then asks again in ten minutes.
     gh release upload "$mac" --clobber "$out"/{The.Bold.Browser.zip,manifest.json,manifest.sig}
     exit

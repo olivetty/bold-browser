@@ -13,12 +13,14 @@ if [ "$(uname)" = Darwin ]; then
     version="${BOLD_VERSION:-$(sed -n '/^\[workspace.package\]/,/^$/s/^version = "\(.*\)"/\1/p' Cargo.toml)}"
     out="${BOLD_DIST:-$PWD/dist}/v$version-mac"
     [ ! -e "$out" ] || { echo "release: $out is there already" >&2; exit 1; }
+    # Apart from the everyday build: without the names of folders on this computer, which the compilers write in.
+    export CARGO_TARGET_DIR="$PWD/target/mac" RUSTFLAGS="--remap-path-prefix=$HOME=." CFLAGS="-ffile-prefix-map=$HOME=." CXXFLAGS="-ffile-prefix-map=$HOME=."
     BOLD_VERSION="$version" tools/mac.sh
     tree="$out.new/tree"
     rm -rf "$out.new"
     mkdir -p "$tree"
     mv "dist/The Bold Browser.app" "$tree/"
-    "${CARGO_TARGET_DIR:-target}/release/bold-seal" --release "$tree" "$version" "$key" "$out.new"
+    "$CARGO_TARGET_DIR/release/bold-seal" --release "$tree" "$version" "$key" "$out.new"
     ditto -c -k --keepParent "$tree/The Bold Browser.app" "$out.new/The.Bold.Browser.zip"
     rm -r "$tree"
     mv "$out.new" "$out"
