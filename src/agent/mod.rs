@@ -67,7 +67,7 @@ pub fn popup(browser: i32, url: String) {
     state(browser, |s| s.popups.push(url));
 }
 
-/// A hidden browser is gone, and lector with it if that was what it waited for.
+/// A hidden browser is gone, and Bold with it if that was what it waited for.
 pub fn closed(browser: i32) {
     if let Some(states) = STATES.lock().unwrap().as_mut() {
         states.remove(&browser);
@@ -80,7 +80,7 @@ pub fn closed(browser: i32) {
 
 static CLIENTS: AtomicUsize = AtomicUsize::new(0);
 
-/// An agent's connection. While there is one, lector stays even with no window.
+/// An agent's connection. While there is one, Bold stays even with no window.
 pub struct Connected;
 
 impl Connected {

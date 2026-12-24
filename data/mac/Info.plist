@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Of lector.app and of its helpers: tools/mac.sh writes the names and the version in. -->
+<!-- Of The Bold Browser.app and of its helpers: tools/mac.sh writes the names and the version in. -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key><string>@NAME@</string>
 	<key>CFBundleDisplayName</key><string>@NAME@</string>
 	<key>CFBundleExecutable</key><string>@NAME@</string>
 	<key>CFBundleIdentifier</key><string>@ID@</string>
-	<key>CFBundleIconFile</key><string>lector</string>
+	<key>CFBundleIconFile</key><string>bold</string>
 	<key>CFBundleVersion</key><string>@VERSION@</string>
 	<key>CFBundleShortVersionString</key><string>@VERSION@</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

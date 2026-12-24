@@ -126,7 +126,7 @@ pub fn command(said: &Value) {
         }
         "update" => update::restart(),
         "quit" => mini::quit(),
-        other => eprintln!("lector: no command \"{other}\""),
+        other => eprintln!("bold: no command \"{other}\""),
     }
 }
 

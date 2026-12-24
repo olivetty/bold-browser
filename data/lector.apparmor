@@ -1,8 +1,0 @@
-# Lets lector build Chromium's sandbox: Ubuntu refuses user namespaces to programs that have no profile. This one
-# confines nothing and allows only that, as Ubuntu's own profile for Chrome does.
-abi <abi/4.0>,
-include <tunables/global>
-
-profile lector /{usr/lib,home/*/.local/lib,root/.local/lib}/lector/versions/*/lector flags=(unconfined) {
-  userns,
-}

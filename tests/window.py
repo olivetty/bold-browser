@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 
-from lector import BIN, Agent, Checks, home, running, site, until
+from bold import BIN, Agent, Checks, home, running, site, until
 
 check = Checks()
 folder, env = home()
@@ -22,7 +22,7 @@ log = open(folder / "log", "a")
 
 def start(*args):
     p = subprocess.Popen([BIN, "--password-store=basic", *args], env=env, stdout=log, stderr=log)
-    until(lambda: (folder / "lector.sock").exists())
+    until(lambda: (folder / "bold.sock").exists())
     return p
 
 
@@ -70,15 +70,15 @@ def go(where):
 
 
 def title():
-    window = x("search", "--class", "lector", wait=0).split()
+    window = x("search", "--class", "bold", wait=0).split()
     return " ".join(x("getwindowname", w, wait=0) for w in window)
 
 
 p = start(base + "/tall")
 check("opens an address", until(lambda: titles() == ["Tall"]), session())
-w = x("search", "--name", "lector").split()
+w = x("search", "--name", "Bold").split()
 x("windowfocus", w[0]) if w else None
-check("its name and class", "Tall – lector" in title(), title())
+check("its name and class", "Tall – Bold" in title(), title())
 x("mousemove", 600, 500, "click", 1)
 picture("page")
 key("End")
@@ -165,9 +165,9 @@ key("ctrl+2")
 time.sleep(1)
 check("typed text is kept", differ(typed, picture("typed2")) < 8000, differ(typed, f"{pictures}/typed2.png"))
 
-# A second lector hands its address over.
+# A second Bold hands its address over.
 subprocess.run([BIN, base + "/form"], env=env, timeout=10)
-check("one lector", until(lambda: "/form" in urls()), session())
+check("one Bold", until(lambda: "/form" in urls()), session())
 
 # An agent uses only the tab that the person shares.
 a = Agent(env, "--allow-private")
@@ -203,7 +203,7 @@ check("closes", until(lambda: p.poll() is not None), p.poll())
 check("and well", p.poll() == 0, p.poll())
 before = urls()
 p = start()
-check("the tabs come back", until(lambda: "lector" in title()) and urls() == before and len(before) == 3, (before, urls()))
+check("the tabs come back", until(lambda: "Bold" in title()) and urls() == before and len(before) == 3, (before, urls()))
 time.sleep(1.5)
 check("so do the measurements", session().get("stats") is True)
 picture("restored")

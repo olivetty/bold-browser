@@ -41,7 +41,7 @@ pub fn follow(name: String, tell: Sender<Event>) -> Sender<Do> {
                 }
                 Ok(())
             };
-            if let Err(e) = look() { eprintln!("lector-card: no media controls: {e}") }
+            if let Err(e) = look() { eprintln!("bold-card: no media controls: {e}") }
         });
     }
     order
@@ -91,7 +91,7 @@ fn read(bus: &Connection, name: &str) -> Option<Now> {
     let title = text(about.get("xesam:title"));
     Some(Now {
         playing: state == "Playing",
-        title: if title.is_empty() { "lector".into() } else { title },
+        title: if title.is_empty() { "Bold".into() } else { title },
         artist: artists.into_iter().filter(|a| !a.is_empty()).collect::<Vec<_>>().join(", "),
         art: text(about.get("mpris:artUrl")).strip_prefix("file://").unwrap_or_default().into(),
         track: text(about.get("mpris:trackid")),

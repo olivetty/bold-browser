@@ -123,7 +123,7 @@ pub fn forget(asked: &Value) {
     }
 }
 
-/// What Chromium itself wrote about pages before lector told it not to.
+/// What Chromium itself wrote about pages before Bold told it not to.
 fn forget_chromiums() {
     for name in ["History", "Top Sites", "Shortcuts", "Favicons"] {
         for end in ["", "-journal"] {

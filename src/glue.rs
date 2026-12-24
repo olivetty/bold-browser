@@ -60,5 +60,5 @@ pub fn ask<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Resu
     on_ui(move || {
         let _ = send.send(work());
     });
-    receive.recv_timeout(Duration::from_secs(20)).map_err(|_| "lector is busy or closing".to_string())
+    receive.recv_timeout(Duration::from_secs(20)).map_err(|_| "Bold is busy or closing".to_string())
 }

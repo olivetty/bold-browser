@@ -1,15 +1,15 @@
 [Desktop Entry]
 Type=Application
 Version=1.5
-Name=lector
+Name=The Bold Browser
 GenericName=Web browser
 Comment=A light browser whose tabs sleep, and that agents can use
 Exec=@BIN@ %u
 TryExec=@BIN@
-Icon=lector
+Icon=bold
 Terminal=false
 StartupNotify=true
-StartupWMClass=lector
+StartupWMClass=bold
 Categories=Network;WebBrowser;
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 Keywords=web;browser;internet;agent;mcp;

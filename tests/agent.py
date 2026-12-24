@@ -1,4 +1,4 @@
-"""An agent's work through `lector --mcp`, against a small site of ours: python3 tests/agent.py"""
+"""An agent's work through `bold --mcp`, against a small site of ours: python3 tests/agent.py"""
 import json
 import os
 import re
@@ -6,7 +6,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from lector import BIN, Agent, Checks, Site, home, running, site, until
+from bold import BIN, Agent, Checks, Site, home, running, site, until
 
 check = Checks()
 folder, env = home()
@@ -27,7 +27,7 @@ def label(text, name):
     return m.group(1) if m else "none"
 
 
-check("handshake", a.hello["result"]["protocolVersion"] == "2025-06-18" and a.hello["result"]["serverInfo"]["name"] == "lector", a.hello)
+check("handshake", a.hello["result"]["protocolVersion"] == "2025-06-18" and a.hello["result"]["serverInfo"]["name"] == "bold", a.hello)
 tools = a.ask("tools/list")["result"]["tools"]
 check("five tools", [t["name"] for t in tools] == ["read", "find", "act", "tabs", "screenshot"], tools)
 check("descriptions are short", len(json.dumps(tools)) < 6000, len(json.dumps(tools)))
@@ -123,27 +123,27 @@ b.end()
 out = subprocess.run([BIN, "--read", base + "/other"], env=env, capture_output=True, text=True, timeout=30).stdout
 check("--read", out.startswith("Title: Other\n") and "# Other" in out, out)
 a.end()
-check("ends with its last agent", until(lambda: not (folder / "lector.sock").exists(), 10))
-# Three agents at once, with no lector running yet: they share one, and it ends with the last.
+check("ends with its last agent", until(lambda: not (folder / "bold.sock").exists(), 10))
+# Three agents at once, with no Bold running yet: they share one, and it ends with the last.
 folder3, env3 = home()
 with ThreadPoolExecutor() as pool:
     many = list(pool.map(lambda _: Agent(env3, "--allow-private"), range(3)))
     said = list(pool.map(lambda m: m.call("read", url=base + "/app"), many))
 check("three at once", all("# Counter" in s for s in said), said)
-check("share one lector", len(running(folder3)) == 1, running(folder3))
+check("share one Bold", len(running(folder3)) == 1, running(folder3))
 for m in many:
     m.end()
 check("which ends with the last", until(lambda: not running(folder3), 10), running(folder3))
 check("as the first did", not running(folder), running(folder))
 
-# lector ends under an agent, as when it is updated: the agent's pipe finds the next one, and introduces it again.
+# Bold ends under an agent, as when it is updated: the agent's pipe finds the next one, and introduces it again.
 folder4, env4 = home()
 d = Agent(env4, "--allow-private")
 d.call("read", url=base + "/other")
 old = running(folder4)
 os.kill(old[0], 9)
 said = d.ask("tools/call", name="read", arguments={"url": base + "/other"})
-check("an agent outlives its lector", "result" in said or "started anew" in said["error"]["message"], said)
+check("an agent outlives its Bold", "result" in said or "started anew" in said["error"]["message"], said)
 check("and reads on", "# Other" in (said := d.call("read", url=base + "/other")), said)
 check("with a new one", running(folder4) and running(folder4) != old, (old, running(folder4)))
 d.end()

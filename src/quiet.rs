@@ -16,7 +16,7 @@ const FEATURES: [&str; 10] = [
     "NetworkErrorLogging",
     // The shape of every form, sent to Google.
     "AutofillServerCommunication",
-    // A connection kept open to Google, for a search that may come: it tells when lector is open.
+    // A connection kept open to Google, for a search that may come: it tells when Bold is open.
     "PreconnectToSearch",
     // Whether Google's AI mode is allowed here, and what time it is.
     "AimServerRequestOnStartupEnabled",
@@ -46,7 +46,7 @@ pub fn keep_no_history() {
     // Without a string to write an error into, CEF does nothing.
     let mut error = string("-");
     if all.set_preference(Some(&string("history.saving_disabled")), Some(&mut yes), Some(&mut error)) != 1 {
-        eprintln!("lector: Chromium keeps a history of its own: {error}");
+        eprintln!("bold: Chromium keeps a history of its own: {error}");
     }
 }
 

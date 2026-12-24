@@ -1,5 +1,5 @@
 //! The menu bar of a Mac. The keys with Cmd come from it, also Copy and Paste: a Mac's program has only those that its
-//! menu lists. The names of keys that lector shows a person are taken from here too.
+//! menu lists. The names of keys that Bold shows a person are taken from here too.
 
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
@@ -14,10 +14,10 @@ type Item = (&'static str, &'static str, &'static str);
 const LINE: Item = ("", "", "");
 
 const MENUS: [(&str, &[Item]); 6] = [
-    ("lector", &[
-        ("About lector", "", "orderFrontStandardAboutPanel:"), LINE,
-        ("Hide lector", "⌘H", "hide:"), ("Hide Others", "⌥⌘H", "hideOtherApplications:"), ("Show All", "", "unhideAllApplications:"), LINE,
-        ("Quit lector", "⌘Q", "terminate:"),
+    ("Bold", &[
+        ("About The Bold Browser", "", "orderFrontStandardAboutPanel:"), LINE,
+        ("Hide Bold", "⌘H", "hide:"), ("Hide Others", "⌥⌘H", "hideOtherApplications:"), ("Show All", "", "unhideAllApplications:"), LINE,
+        ("Quit Bold", "⌘Q", "terminate:"),
     ]),
     ("File", &[
         ("New Tab", "⌘T", "new"), ("Reopen Closed Tab", "⇧⌘T", "reopen"), ("Open Address…", "⌘L", "address"), LINE,
@@ -81,7 +81,7 @@ fn read(keys: &str) -> (String, Held) {
 
 fn made(main: MainThreadMarker, tag: usize, &(name, keys, what): &Item) -> Retained<NSMenuItem> {
     if what.is_empty() { return NSMenuItem::separatorItem(main) }
-    let action = if what.ends_with(':') { Sel::register(&std::ffi::CString::new(what).unwrap_or_default()) } else { sel!(lectorCommand:) };
+    let action = if what.ends_with(':') { Sel::register(&std::ffi::CString::new(what).unwrap_or_default()) } else { sel!(boldCommand:) };
     let (key, held) = read(keys);
     // SAFETY: each is an action, which takes the item alone. Whoever is in front answers it, and `mac::Application` ours.
     let item = unsafe {

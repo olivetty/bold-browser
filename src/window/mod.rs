@@ -45,9 +45,9 @@ const BAR: &str = include_str!("../ui/bar.html");
 const READER: &str = include_str!("../ui/reader.html");
 const HISTORY_PAGE: &str = include_str!("../ui/history.html");
 /// The address of the page with the history.
-const HISTORY: &str = "lector:history";
+const HISTORY: &str = "bold:history";
 const HISTORY_ICON: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237a88a8' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.500V8l2.500 1.500'/%3E%3C/svg%3E";
-const ICON: &[u8] = include_bytes!("../../data/icon/lector-128.png");
+const ICON: &[u8] = include_bytes!("../../data/icon/bold-128.png");
 
 #[derive(Default)]
 struct Shell {
@@ -80,7 +80,7 @@ struct Shell {
     /// Closed by the person, while something still plays; and how many times that was.
     hidden: bool,
     hides: u32,
-    /// Which of lector's windows the person is in: 0 for this one, or the browser of a popup.
+    /// Which of Bold's windows the person is in: 0 for this one, or the browser of a popup.
     active: Option<i32>,
     /// The tabs asked, as the window closes, whether they play.
     asked: Vec<u32>,
@@ -189,7 +189,7 @@ fn paint() {
     });
     tell_bar("draw", state);
     if let Some(window) = window {
-        window.set_title(Some(&string(&if title.is_empty() { "lector".into() } else { format!("{title} – lector") })));
+        window.set_title(Some(&string(&if title.is_empty() { "The Bold Browser".into() } else { format!("{title} – Bold") })));
         session::save_soon();
         player::tell();
     }
@@ -243,7 +243,7 @@ fn place() {
     View::from(&bar).set_bounds(Some(&Rect { x: 0, y: 0, width, height: (top + list).min(height) }));
 }
 
-/// The person has come to one of lector's windows, or left it.
+/// The person has come to one of Bold's windows, or left it.
 fn activated(which: i32, on: bool) {
     with(|s| {
         // From one to another, the news of the first may come last.
@@ -252,10 +252,10 @@ fn activated(which: i32, on: bool) {
     player::tell();
 }
 
-/// The name of data/lector.desktop, which ties a window to its icon.
+/// The name of data/bold.desktop, which ties a window to its icon.
 fn named(properties: Option<&mut LinuxWindowProperties>) -> i32 {
     if let Some(p) = properties {
-        (p.wayland_app_id, p.wm_class_class, p.wm_class_name) = (lent("lector"), lent("lector"), lent("lector"));
+        (p.wayland_app_id, p.wm_class_class, p.wm_class_name) = (lent("bold"), lent("bold"), lent("bold"));
     }
     1
 }
@@ -355,7 +355,7 @@ wrap_window_delegate! {
             player::stop();
             let old = with(std::mem::take);
             drop(old);
-            // An agent may still be reading: then lector stays, without a window.
+            // An agent may still be reading: then Bold stays, without a window.
             #[cfg(target_os = "macos")]
             crate::mac::in_dock(false);
             agent::quit_if_idle();

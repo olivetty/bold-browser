@@ -1,5 +1,5 @@
-//! What lector plays, shown while the person is elsewhere: a card in the corner of the screen, and an icon in the top
-//! bar. lector starts it and speaks with it through its input and output, a line of JSON each way:
+//! What Bold plays, shown while the person is elsewhere: a card in the corner of the screen, and an icon in the top
+//! bar. Bold starts it and speaks with it through its input and output, a line of JSON each way:
 //!
 //! - to the card: `{"away": true, "on": true}`, whether the person is away from what plays and wants a card, and
 //!   `"small": true` for only a small square; `{"frame": "…"}`, a picture of the video (JPEG, base64), or `null` when there
@@ -65,7 +65,7 @@ pub enum Mouse {
 }
 
 pub enum Event {
-    /// A line from lector, which has ended if there is none.
+    /// A line from Bold, which has ended if there is none.
     Said(Option<Value>),
     Now(Option<Now>),
     At(i64),
@@ -88,7 +88,7 @@ struct Card {
     now: Option<Now>,
     on: bool,
     away: bool,
-    /// When what lector said last is old enough to be believed.
+    /// When what Bold said last is old enough to be believed.
     settles: Option<Instant>,
     /// Since when the card is seen, and since when it goes.
     seen: Option<Instant>,
@@ -96,7 +96,7 @@ struct Card {
     at: i64,
     read_at: Instant,
     cover: Option<(String, Pixmap)>,
-    /// Whether the cover is of what plays. If not, lector's icon stands there.
+    /// Whether the cover is of what plays. If not, Bold's icon stands there.
     covered: bool,
     icon_drawn: Option<Pixmap>,
     frame: Option<Pixmap>,
@@ -185,7 +185,7 @@ impl Card {
         }
     }
 
-    /// Asks lector for as large a video as is shown.
+    /// Asks Bold for as large a video as is shown.
     fn watch(&mut self) {
         let scale = self.screen.as_ref().map_or(1.0, |s| s.scale);
         let width = if self.seen.is_none() || self.goes.is_some() { 0.0 } else if self.large && !self.small { draw::WIDTH } else { self.places().art_width().max(100.0) };
@@ -329,7 +329,7 @@ impl Card {
         let (Some(painter), Some(screen)) = (&mut self.painter, &mut self.screen) else { return };
         if let Some(picture) = painter.draw(&look, &places, screen.scale) && let Err(e) = screen.draw(&picture, draw::SHADOW, GAP) {
             // XWayland ended, as it may when nothing uses it: the next card finds it again.
-            eprintln!("lector-card: {e}");
+            eprintln!("bold-card: {e}");
             (self.seen, self.goes) = (None, None);
             self.screen = Screen::new(self.tell.clone()).ok();
         }
@@ -350,7 +350,7 @@ fn main() {
 }
 
 fn run() {
-    let Some(name) = std::env::args().nth(1) else { return eprintln!("lector-card is started by lector, with the name of its media controls") };
+    let Some(name) = std::env::args().nth(1) else { return eprintln!("bold-card is started by bold, with the name of its media controls") };
     let (tell, events) = channel();
     let said = tell.clone();
     thread::spawn(move || {
@@ -367,10 +367,10 @@ fn run() {
         let _ = said.send(Event::Said(None));
     });
     let player = player::follow(name, tell.clone());
-    let screen = Screen::new(tell.clone()).inspect_err(|e| eprintln!("lector-card: no card: {e}")).ok();
+    let screen = Screen::new(tell.clone()).inspect_err(|e| eprintln!("bold-card: no card: {e}")).ok();
     let mut card = Card {
         tell, player, screen, painter: None, #[cfg(not(target_os = "macos"))] icon: None, now: None, on: false, away: false, settles: None, seen: None, goes: None, at: 0, read_at: Instant::now(),
-        cover: None, covered: false, icon_drawn: picture(include_bytes!("../../data/icon/lector-128.png")), frame: None, large: false, small: false, watched: 0, mouse: None, dragged: None,
+        cover: None, covered: false, icon_drawn: picture(include_bytes!("../../data/icon/bold-128.png")), frame: None, large: false, small: false, watched: 0, mouse: None, dragged: None,
         level: None, hushed: false, tuned: None, held: false,
     };
     let (mut drawn, mut asked) = (Instant::now(), Instant::now());

@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-from lector import BIN, Agent, home, until
+from bold import BIN, Agent, home, until
 
 SITES = ["https://en.wikipedia.org/wiki/Romania", "https://developer.mozilla.org/en-US/docs/Web/JavaScript", "https://github.com/servo/servo", "https://hotnews.ro", "https://react.dev",
          "https://www.bbc.com/news", "https://www.digi24.ro", "https://www.theverge.com", "https://www.youtube.com", "https://news.ycombinator.com"]
@@ -46,7 +46,7 @@ def weight(pid):
 
 def agents():
     folder, env = home()
-    env.pop("LECTOR_SHIELDS")
+    env.pop("BOLD_SHIELDS")
     table = []
 
     def read(urls):
@@ -67,13 +67,13 @@ def agents():
 
 def tabs(pictures):
     folder, env = home()
-    env.pop("LECTOR_SHIELDS")
+    env.pop("BOLD_SHIELDS")
     number = 600 + os.getpid() % 300
     screen = subprocess.Popen(["Xvfb", f":{number}", "-screen", "0", "1200x860x24"], stderr=subprocess.DEVNULL)
     time.sleep(0.8)
     env["DISPLAY"] = f":{number}"
     p = subprocess.Popen([BIN, "--password-store=basic", SITES[0]], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    until(lambda: (folder / "lector.sock").exists())
+    until(lambda: (folder / "bold.sock").exists())
     time.sleep(4)
     print(f"window, 1 tab: {weight(p.pid)} MB")
     for url in SITES[1:]:

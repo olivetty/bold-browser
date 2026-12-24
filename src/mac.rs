@@ -1,5 +1,5 @@
-//! What a Mac asks for before Chromium starts. Chromium is a framework inside `lector.app`, loaded by hand, and its other
-//! processes are small applications of their own beside it (`lector Helper`), each with the same program as this. The
+//! What a Mac asks for before Chromium starts. Chromium is a framework inside `The Bold Browser.app`, loaded by hand, and its other
+//! processes are small applications of their own beside it (`bold Helper`), each with the same program as this. The
 //! desktop speaks to a program through its application object, which Chromium wants to be of a kind it knows.
 
 use std::cell::Cell;
@@ -31,7 +31,7 @@ pub fn load(args: &Args, window: bool) -> Result<Chromium, String> {
     let helper = env::args().any(|a| a.starts_with("--type="));
     let frameworks = program.parent().map(|p| p.join(if helper { "../../.." } else { "../Frameworks" }));
     if !frameworks.is_some_and(|f| f.join("Chromium Embedded Framework.framework").is_dir()) {
-        return Err("Chromium is not here: start lector.app, which tools/mac.sh makes".into());
+        return Err("Chromium is not here: start The Bold Browser.app, which tools/mac.sh makes".into());
     }
     let sandbox = helper.then(|| {
         let mut sandbox = Sandbox::new();
@@ -50,7 +50,7 @@ pub fn load(args: &Args, window: bool) -> Result<Chromium, String> {
     Ok(Chromium { _library: library, _sandbox: sandbox })
 }
 
-/// Whether lector is among the applications of the desktop, with an icon in the Dock and a menu. Without a window it
+/// Whether Bold is among the applications of the desktop, with an icon in the Dock and a menu. Without a window it
 /// only reads for an agent, and is not. To be said before the window shows: it could not come forward otherwise.
 pub fn in_dock(is: bool) {
     let Some(main) = MainThreadMarker::new() else { return };
@@ -118,8 +118,8 @@ define_class!(
             self.ivars().set(before);
         }
 
-        /// An item of the menu that is a command of lector's.
-        #[unsafe(method(lectorCommand:))]
+        /// An item of the menu that is a command of Bold's.
+        #[unsafe(method(boldCommand:))]
         fn command(&self, item: &NSMenuItem) {
             let Some(what) = menu::chosen(item.tag()) else { return };
             // In front may be a window that a page opened, or DevTools: closing is meant for that one.

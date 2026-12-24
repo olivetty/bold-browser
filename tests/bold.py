@@ -1,4 +1,4 @@
-"""What the tests share: a lector of their own, with a folder and a display apart from the person's, and a small site."""
+"""What the tests share: a Bold of their own, with a folder and a display apart from the person's, and a small site."""
 import atexit
 import http.server
 import json
@@ -14,7 +14,7 @@ import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAC = sys.platform == "darwin"
-BIN = os.environ.get("LECTOR_BIN", str(ROOT / ("dist/lector.app/Contents/MacOS/lector" if MAC else "target/release/lector")))
+BIN = os.environ.get("BOLD_BIN", str(ROOT / ("dist/The Bold Browser.app/Contents/MacOS/bold" if MAC else "target/release/bold")))
 
 LONG = "".join(f"<h2>Chapter {i}</h2><p>{'Plain words about nothing. ' * 40} mark{i}</p>" for i in range(1, 41))
 PAGES = {
@@ -92,7 +92,7 @@ SCRATCH = []
 
 @atexit.register
 def tidy():
-    """Lector writes its last files a moment after the agent has gone."""
+    """Bold writes its last files a moment after the agent has gone."""
     end = time.time() + 5
     while (left := [f for f in SCRATCH if os.path.exists(f)]) and time.time() < end:
         time.sleep(0.5)
@@ -108,9 +108,9 @@ def scratch(prefix):
 
 
 def home():
-    """A folder and an environment apart from the person's. Its lector asks no keyring and blocks no ads."""
-    folder = scratch("lector-test-")
-    env = dict(os.environ, LECTOR_HOME=folder, LECTOR_SHIELDS="off")
+    """A folder and an environment apart from the person's. Its Bold asks no keyring and blocks no ads."""
+    folder = scratch("bold-test-")
+    env = dict(os.environ, BOLD_HOME=folder, BOLD_SHIELDS="off")
     env.pop("WAYLAND_DISPLAY", None)
     env.pop("DISPLAY", None)
     if cef := os.environ.get("CEF_PATH"):
@@ -120,7 +120,7 @@ def home():
         start = pathlib.Path(folder) / "start.sh"
         start.write_text(f'#!/bin/bash\nexec "{BIN}" "$@" --use-mock-keychain\n')
         start.chmod(0o755)
-        env["LECTOR_START"] = str(start)
+        env["BOLD_START"] = str(start)
     return pathlib.Path(folder), env
 
 
@@ -128,7 +128,7 @@ class Agent:
     """An MCP client."""
 
     def __init__(self, env, *flags):
-        self.log = open(env["LECTOR_HOME"] + "/log", "a")
+        self.log = open(env["BOLD_HOME"] + "/log", "a")
         self.p = subprocess.Popen([BIN, "--mcp", *flags], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True)
         self.n = 0
         self.hello = self.ask("initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "test", "version": "1"})
@@ -170,10 +170,10 @@ def processes():
 
 
 def running(folder):
-    """The lectors of a folder that run now, without Chromium's helpers and the agents' pipes."""
-    def lector(said):
-        return said.split()[0].endswith("lector") and " --mcp " not in said and " --type=" not in said
-    return [pid for pid, said in processes() if f" LECTOR_HOME={folder} " in said and lector(said)]
+    """Every Bold of a folder that runs now, without Chromium's helpers and the agents' pipes."""
+    def bold(said):
+        return said.startswith(f" {BIN} ") and " --mcp " not in said and " --type=" not in said
+    return [pid for pid, said in processes() if f" BOLD_HOME={folder} " in said and bold(said)]
 
 
 class Checks:

@@ -7,7 +7,7 @@ use url::{Host, Url};
 /// What was typed in the address bar, as an address: a site, or else a search.
 pub fn typed(text: &str) -> String {
     let text = text.trim();
-    let web = |url: &Url| matches!(url.scheme(), "http" | "https" | "file" | "about" | "chrome" | "view-source" | "lector");
+    let web = |url: &Url| matches!(url.scheme(), "http" | "https" | "file" | "about" | "chrome" | "view-source" | "bold");
     if let Ok(url) = Url::parse(text)
         && web(&url)
     {
@@ -93,7 +93,7 @@ pub fn allowed(url: &str, allow_private: bool) -> Result<String, String> {
         let port = parsed.port_or_known_default().unwrap_or(443);
         let resolves_private = || (host.as_str(), port).to_socket_addrs().is_ok_and(|mut all| all.any(|a| private(a.ip())));
         if names_private(parsed.as_str()) || resolves_private() {
-            return Err(format!("{host} is on this computer or its network; lector --mcp --allow-private lets an agent open it"));
+            return Err(format!("{host} is on this computer or its network; bold --mcp --allow-private lets an agent open it"));
         }
     }
     Ok(parsed.into())

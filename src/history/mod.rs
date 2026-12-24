@@ -375,7 +375,7 @@ impl Page {
 /// Adds a line to the file, which only its owner can read.
 fn write(line: &Value) {
     let file: std::io::Result<File> = OpenOptions::new().create(true).append(true).mode(0o600).open(paths::history());
-    if let Err(e) = file.and_then(|mut f| f.write_all(format!("{line}\n").as_bytes())) { eprintln!("lector: history not written: {e}") }
+    if let Err(e) = file.and_then(|mut f| f.write_all(format!("{line}\n").as_bytes())) { eprintln!("bold: history not written: {e}") }
 }
 
 #[cfg(test)]

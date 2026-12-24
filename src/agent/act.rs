@@ -27,7 +27,7 @@ pub struct Outcome {
 }
 
 /// The element that a label names, as `e`.
-const FIND: &str = "const e = globalThis.lector?.elements.get(REF)?.deref(); if (!e?.isConnected) return { gone: true };";
+const FIND: &str = "const e = globalThis.bold?.elements.get(REF)?.deref(); if (!e?.isConnected) return { gone: true };";
 
 fn on_element(browser: i32, element: u32, script: &str) -> Result<Value, String> {
     let answer = eval(browser, &format!("(() => {{ {} {script} }})()", FIND.replace("REF", &element.to_string())), 10)?;

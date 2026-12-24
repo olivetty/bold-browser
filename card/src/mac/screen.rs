@@ -63,7 +63,7 @@ impl Screen {
             panel.setHidesOnDeactivate(false);
             panel.setOpaque(false);
             panel.setBackgroundColor(Some(&NSColor::clearColor()));
-            panel.setTitle(&objc2_foundation::NSString::from_str("lector-card"));
+            panel.setTitle(&objc2_foundation::NSString::from_str("bold-card"));
             panel.setContentView(Some(&Card::new(main, tell)));
             PANEL.set(Some(panel));
             area(main).map(|(_, scale)| scale)

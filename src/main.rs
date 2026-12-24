@@ -1,4 +1,4 @@
-//! lector: a light browser on Chromium. Tabs that sleep for people, pages as Markdown for agents.
+//! Bold: a light browser on Chromium. Tabs that sleep for people, pages as Markdown for agents.
 
 mod address;
 mod agent;
@@ -8,6 +8,7 @@ mod devtools;
 mod fetch;
 mod glue;
 mod history;
+mod legacy;
 #[cfg(target_os = "macos")]
 mod mac;
 mod mcp;
@@ -28,24 +29,24 @@ use std::{env, fs};
 
 use serde_json::json;
 
-const HELP: &str = "lector [ADDRESS]            open the window, or a tab in the one that is open
-lector --close              close the window, and what plays without it
-lector --mcp                serve an agent over MCP, on standard input and output
+const HELP: &str = "bold [ADDRESS]              open the window, or a tab in the one that is open
+bold --close                close the window, and what plays without it
+bold --mcp                  serve an agent over MCP, on standard input and output
         --allow-private     and let it open addresses on this computer and its network
-lector --read ADDRESS       print a page as Markdown
-lector --version
+bold --read ADDRESS         print a page as Markdown
+bold --version
 
-LECTOR_HOME=FOLDER keeps everything in FOLDER; LECTOR_SHIELDS=off blocks no ads.
+BOLD_HOME=FOLDER keeps everything in FOLDER; BOLD_SHIELDS=off blocks no ads.
 Other options go to Chromium.";
 
 fn main() -> ExitCode {
     memory::share();
     let args: Vec<String> = env::args().skip(1).collect();
-    // The desktop keeps a volume for each program, and Chromium calls itself "Chromium": lector would be as loud, or as
+    // The desktop keeps a volume for each program, and Chromium calls itself "Chromium": Bold would be as loud, or as
     // silent, as the last program that did.
     if env::var_os("PULSE_PROP").is_none() {
         // SAFETY: nothing else runs yet.
-        unsafe { env::set_var("PULSE_PROP", "application.id=lector application.name=lector application.icon_name=lector") };
+        unsafe { env::set_var("PULSE_PROP", "application.id=bold application.name=Bold application.icon_name=bold") };
     }
     let has = |name: &str| args.iter().any(|a| a == name);
     let word = args.iter().find(|a| !a.starts_with('-')).cloned();
@@ -55,8 +56,11 @@ fn main() -> ExitCode {
         println!("{HELP}");
         Ok(())
     } else if has("--version") {
-        println!("lector {}", update::version());
+        println!("bold {}", update::version());
         Ok(())
+    } else if let Err(why) = legacy::take() {
+        notify(&why);
+        Err(why)
     } else if has("--close") {
         mcp::say(&json!({ "hello": "close" }));
         Ok(())
@@ -74,20 +78,22 @@ fn main() -> ExitCode {
             Err(_) => address::typed(&w),
         });
         let told = json!({ "hello": "open", "url": url });
-        app::run(app::Start::Window(url), || mcp::say(&told).is_some()).inspect_err(|why| {
-            // From the icon there is no terminal to read it in.
-            let _ = if cfg!(target_os = "macos") {
-                Command::new("osascript").args(["-e", "on run why", "-e", "display notification (item 1 of why) with title \"lector did not start\"", "-e", "end run", why]).status()
-            } else {
-                Command::new("notify-send").args(["--app-name=lector", "lector did not start", why]).status()
-            };
-        })
+        app::run(app::Start::Window(url), || mcp::say(&told).is_some()).inspect_err(|why| notify(why))
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            eprintln!("lector: {why}");
+            eprintln!("bold: {why}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// From the icon there is no terminal to read it in.
+fn notify(why: &str) {
+    let _ = if cfg!(target_os = "macos") {
+        Command::new("osascript").args(["-e", "on run why", "-e", "display notification (item 1 of why) with title \"Bold did not start\"", "-e", "end run", why]).status()
+    } else {
+        Command::new("notify-send").args(["--app-name=Bold", "Bold did not start", why]).status()
+    };
 }

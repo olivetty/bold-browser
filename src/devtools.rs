@@ -133,12 +133,12 @@ pub fn call(browser: i32, method: &str, params: Value, seconds: u64) -> Answer {
     wait.recv_timeout(Duration::from_secs(seconds)).map_err(|_| "the page did not answer in time".to_string())?
 }
 
-/// Runs a script in lector's own world of the page's main frame, and waits for its value.
+/// Runs a script in Bold's own world of the page's main frame, and waits for its value.
 pub fn eval(browser: i32, script: &str, seconds: u64) -> Answer {
     let tree = call(browser, "Page.getFrameTree", json!({}), 10)?;
     let frame = &tree["frameTree"]["frame"]["id"];
     // Asking again for a world of the same name gives the one that is there.
-    let world = call(browser, "Page.createIsolatedWorld", json!({ "frameId": frame, "worldName": "lector" }), 10)?;
+    let world = call(browser, "Page.createIsolatedWorld", json!({ "frameId": frame, "worldName": "bold" }), 10)?;
     let params = json!({ "expression": script, "contextId": world["executionContextId"], "returnByValue": true, "awaitPromise": true });
     let answer = call(browser, "Runtime.evaluate", params, seconds)?;
     if let Some(error) = answer.get("exceptionDetails") {

@@ -10,7 +10,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from lector import scratch, until
+from bold import scratch, until
 
 REMOTE = "org.gnome.Mutter.RemoteDesktop"
 

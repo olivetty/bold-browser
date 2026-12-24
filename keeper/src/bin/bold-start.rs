@@ -1,16 +1,16 @@
-//! The program behind lector's icon and its name in a terminal.
+//! The program behind Bold's icon and its name in a terminal.
 //!
-//!   lector-start [WHAT LECTOR TAKES]     starts the best version there is
-//!   lector-start --after PID […]         the same, once that process has ended
-//!   lector-start --update RUNNING        brings a new version, and says which one waits to be started, if any
+//!   bold-start [WHAT BOLD TAKES]     starts the best version there is
+//!   bold-start --after PID […]         the same, once that process has ended
+//!   bold-start --update RUNNING        brings a new version, and says which one waits to be started, if any
 
 use std::env;
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-use lector_keeper::start::{after, start};
-use lector_keeper::update::update;
-use lector_keeper::versions::{Version, Versions};
+use bold_keeper::start::{after, start};
+use bold_keeper::update::update;
+use bold_keeper::versions::{Version, Versions};
 
 fn main() -> ExitCode {
     let mut args: Vec<OsString> = env::args_os().skip(1).collect();
@@ -24,7 +24,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(why) => {
-                eprintln!("lector: no update: {why}");
+                eprintln!("bold: no update: {why}");
                 ExitCode::FAILURE
             }
         };
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
     match start(&versions, args) {
         Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(why) => {
-            eprintln!("lector: {why}");
+            eprintln!("bold: {why}");
             ExitCode::FAILURE
         }
     }

@@ -2,8 +2,8 @@
 set -e
 # Ubuntu since 24.04 asks for it. An older AppArmor cannot read it, and does not need it.
 if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
-    install -m644 /usr/share/lector/apparmor /etc/apparmor.d/lector
+    install -m644 /usr/share/bold/apparmor /etc/apparmor.d/bold
     if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser > /dev/null; then
-        apparmor_parser -r /etc/apparmor.d/lector || echo "lector: AppArmor did not take its profile: restart the computer" >&2
+        apparmor_parser -r /etc/apparmor.d/bold || echo "bold: AppArmor did not take its profile: restart the computer" >&2
     fi
 fi

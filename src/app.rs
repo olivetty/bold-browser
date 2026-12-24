@@ -91,7 +91,7 @@ wrap_render_process_handler! {
 }
 
 wrap_app! {
-    struct Lector {
+    struct Bold {
         start: Start,
     }
     impl App {
@@ -119,7 +119,7 @@ wrap_app! {
     }
 }
 
-/// Waits to be the only lector: the lock ends with whoever holds it. None when `told` says that the one that runs has
+/// Waits to be the only Bold: the lock ends with whoever holds it. None when `told` says that the one that runs has
 /// taken over what this one was started for. Chromium's own lock lets two through when they start in the same moment.
 fn only(told: impl Fn() -> bool) -> Result<Option<File>, String> {
     let path = paths::lock();
@@ -133,23 +133,23 @@ fn only(told: impl Fn() -> bool) -> Result<Option<File>, String> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    Err("another lector runs, but does not answer".into())
+    Err("another Bold runs, but does not answer".into())
 }
 
-/// Runs lector until its window is closed and no agent is connected. In one of Chromium's helper processes, runs that.
+/// Runs Bold until its window is closed and no agent is connected. In one of Chromium's helper processes, runs that.
 pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
     let args = args::Args::new();
     #[cfg(target_os = "macos")]
     let _chromium = crate::mac::load(&args, matches!(start, Start::Window(_)))?;
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
-    let mut app = Lector::new(start);
+    let mut app = Bold::new(start);
     let code = execute_process(Some(args.as_main_args()), Some(&mut app), std::ptr::null_mut());
     if code >= 0 {
         std::process::exit(code);
     }
     #[cfg(target_os = "linux")]
     if !sandbox_works() {
-        return Err("Ubuntu does not let lector build its sandbox: install it again, which asks for that permission".into());
+        return Err("Ubuntu does not let Bold build its sandbox: install it again, which asks for that permission".into());
     }
     let Some(_lock) = only(told)? else { return Ok(()) };
     let profile = paths::profile();

@@ -1,4 +1,4 @@
-"""What lector tells others by itself, seen from a proxy that all its traffic goes through, needs the network: python3 tests/quiet.py"""
+"""What Bold tells others by itself, seen from a proxy that all its traffic goes through, needs the network: python3 tests/quiet.py"""
 import http.server
 import json
 import select
@@ -8,7 +8,7 @@ import threading
 import time
 import urllib.parse
 
-from lector import BIN, Checks, home, until
+from bold import BIN, Checks, home, until
 
 # Chromium's updates, with the lists of revoked certificates, and a dictionary.
 EXPECTED = ("update.googleapis.com", ".gvt1.com")

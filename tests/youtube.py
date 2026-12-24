@@ -10,7 +10,7 @@ import threading
 import time
 import urllib.request
 
-from lector import BIN, Checks, home, until
+from bold import BIN, Checks, home, until
 
 VIDEO = "9bZkp7q19f0"
 # Clicks the first of the other videos beside this one, and says which.
@@ -56,7 +56,7 @@ def watch(shields, port, number, out):
     screen = subprocess.Popen(["Xvfb", f":{number}", "-screen", "0", "1200x860x24"], stderr=subprocess.DEVNULL)
     time.sleep(0.8)
     # No sound server: nobody should hear a test.
-    env.update(DISPLAY=f":{number}", LECTOR_SHIELDS=shields, PULSE_SERVER="unix:/nonexistent", XDG_RUNTIME_DIR=str(folder))
+    env.update(DISPLAY=f":{number}", BOLD_SHIELDS=shields, PULSE_SERVER="unix:/nonexistent", XDG_RUNTIME_DIR=str(folder))
     p = subprocess.Popen([BIN, "--password-store=basic", f"--remote-debugging-port={port}", "about:blank"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         until(lambda: shields == "off" or (folder / "lists.dat").exists(), 40)

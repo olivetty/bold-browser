@@ -212,7 +212,7 @@ wrap_context_menu_handler! {
         fn on_before_context_menu(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
             let (Some(params), Some(model)) = (params, model) else { return };
             model.remove(VIEW_SOURCE);
-            // The toolbar: its fields keep the usual menu, the rest has what lector lets one choose.
+            // The toolbar: its fields keep the usual menu, the rest has what Bold lets one choose.
             if self.role == Role::Bar && params.is_editable() == 0 {
                 model.clear();
                 model.add_check_item(MINI, Some(&string("Keep playing when I leave")));

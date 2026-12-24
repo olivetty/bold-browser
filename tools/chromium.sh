@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds lector's own Chromium (CEF): as fast as Chrome, with H.264 and AAC. The ready-made one has neither.
+# Builds Bold's own Chromium (CEF): as fast as Chrome, with H.264 and AAC. The ready-made one has neither.
 #   tools/chromium.sh FOLDER    leaves it in FOLDER/cef, for CEF_PATH
 # It needs git, python3, gperf, bison, 60 GB of disk and 32 GB of memory; the first build took an hour on 24 cores,
 # without the download. Run it again after a change here: only what changed is built.

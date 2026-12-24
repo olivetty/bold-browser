@@ -1,4 +1,4 @@
-//! Starts lector: the newest version that is not known to fail. One that was never seen to work is watched, and if it
+//! Starts Bold: the newest version that is not known to fail. One that was never seen to work is watched, and if it
 //! ends by itself before its window was there, the one before it is started in its place, at once.
 
 use std::ffi::OsString;
@@ -26,23 +26,23 @@ pub fn start(versions: &Versions, args: Vec<OsString>) -> Result<i32, String> {
     if order.is_empty() { order = all.iter().collect() }
     let plain = args.iter().any(|a| a.to_str().is_some_and(|a| PLAIN.contains(&a) || a.starts_with("--type=")));
     if plain {
-        let (_, folder) = order.iter().find(|(v, _)| versions.is(*v, Mark::Good)).or(order.first()).ok_or("no version of lector is installed")?;
+        let (_, folder) = order.iter().find(|(v, _)| versions.is(*v, Mark::Good)).or(order.first()).ok_or("no version of Bold is installed")?;
         return Err(format!("{}: {}", folder.display(), command(folder, &args).exec()));
     }
     let mut failed: Vec<Version> = Vec::new();
-    let mut last = Err("no version of lector is installed".to_string());
+    let mut last = Err("no version of Bold is installed".to_string());
     for (version, folder) in order {
         let known = versions.is(*version, Mark::Good);
         if known && failed.is_empty() {
             return Err(format!("{}: {}", folder.display(), command(folder, &args).exec()));
         }
-        let mut lector = command(folder, &args);
+        let mut bold = command(folder, &args);
         if !known {
             let _ = fs::create_dir_all(versions.own.join("state"));
             let _ = fs::write(versions.mark(*version, Mark::Tried), vec![b'.'; tries(versions, *version) as usize + 1]);
-            lector.env("LECTOR_GOOD", versions.mark(*version, Mark::Good));
+            bold.env("BOLD_GOOD", versions.mark(*version, Mark::Good));
         }
-        let mut child = match lector.spawn() {
+        let mut child = match bold.spawn() {
             Ok(child) => child,
             Err(e) => {
                 last = Err(format!("{}: {e}", folder.display()));
@@ -59,7 +59,7 @@ pub fn start(versions: &Versions, args: Vec<OsString>) -> Result<i32, String> {
             let ended = match ended { Some(ended) => ended, None => child.wait().map_err(|e| e.to_string())? };
             return Ok(code(ended));
         }
-        eprintln!("lector {version} did not start");
+        eprintln!("Bold {version} did not start");
         last = ended.map(code).ok_or_else(String::new);
         failed.push(*version);
     }
@@ -73,10 +73,10 @@ fn tries(versions: &Versions, version: Version) -> u64 {
 }
 
 fn command(folder: &Path, args: &[OsString]) -> Command {
-    let mut lector = Command::new(folder.join("lector"));
-    lector.args(args).env_remove("LECTOR_GOOD");
-    if let Ok(start) = env::current_exe() { lector.env("LECTOR_START", start); }
-    lector
+    let mut bold = Command::new(folder.join("bold"));
+    bold.args(args).env_remove("BOLD_GOOD");
+    if let Ok(start) = env::current_exe() { bold.env("BOLD_START", start); }
+    bold
 }
 
 /// Waits until it is known whether it works: `None` if it does and goes on.
@@ -101,7 +101,7 @@ fn code(ended: ExitStatus) -> i32 {
     ended.code().unwrap_or_else(|| 128 + ended.signal().unwrap_or(0))
 }
 
-/// Waits for the lector that asks to be started anew to end.
+/// Waits for the Bold that asks to be started anew to end.
 pub fn after(pid: u32) {
     let began = Instant::now();
     // One that has ended stays in /proc until its parent asks how, but its program is gone.

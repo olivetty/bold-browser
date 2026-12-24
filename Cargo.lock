@@ -345,6 +345,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "bold"
+version = "0.3.1"
+dependencies = [
+ "adblock",
+ "block2",
+ "cef",
+ "ego-tree",
+ "encoding_rs",
+ "icu_normalizer",
+ "libc",
+ "memchr",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-media-player",
+ "percent-encoding",
+ "scraper",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "bold-card"
+version = "0.3.1"
+dependencies = [
+ "base64",
+ "cosmic-text",
+ "dispatch2",
+ "image",
+ "ksni",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "objc2-quartz-core",
+ "serde_json",
+ "tiny-skia",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
+name = "bold-keeper"
+version = "0.3.1"
+dependencies = [
+ "ed25519-dalek",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "zstd",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1414,62 +1470,6 @@ dependencies = [
  "serde",
  "task-local",
  "zbus",
-]
-
-[[package]]
-name = "lector"
-version = "0.3.1"
-dependencies = [
- "adblock",
- "block2",
- "cef",
- "ego-tree",
- "encoding_rs",
- "icu_normalizer",
- "libc",
- "memchr",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "objc2-media-player",
- "percent-encoding",
- "scraper",
- "serde_json",
- "url",
-]
-
-[[package]]
-name = "lector-card"
-version = "0.3.1"
-dependencies = [
- "base64",
- "cosmic-text",
- "dispatch2",
- "image",
- "ksni",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation",
- "objc2-quartz-core",
- "serde_json",
- "tiny-skia",
- "x11rb",
- "zbus",
-]
-
-[[package]]
-name = "lector-keeper"
-version = "0.3.1"
-dependencies = [
- "ed25519-dalek",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "ureq",
- "zstd",
 ]
 
 [[package]]

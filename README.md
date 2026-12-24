@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="data/icon/lector-256.png" width="128" alt="lector's icon">
+<img src="data/icon/bold-256.png" width="128" alt="Bold's icon">
 
-# lector
+# The Bold Browser
 
 **A light browser on Chromium, for you and your AI agents.**
 
@@ -32,7 +32,7 @@ And for agents, the web as Markdown.
 
 Measured on one Linux computer, in December 2026, with empty profiles. The [journal](docs/JOURNAL.md) says how.
 
-| | lector | Chrome 159 | Brave |
+| | Bold | Chrome 159 | Brave |
 |---|---|---|---|
 | Speedometer 3.1, higher is better (three runs) | **43.6 – 45.1** | 44.5 – 45.3 | – |
 | Memory on YouTube's home page, after a minute (one run) | **352 MB** | 414 MB | 432 MB |
@@ -41,17 +41,20 @@ Of 15 well-known sites, an agent read 11 without a browser, in about a second or
 
 ## Install
 
-lector runs on Linux: Ubuntu 22.04 and newer, and what is made from it, on 64-bit Intel and AMD computers.
+Bold runs on Linux: Ubuntu 22.04 and newer, and what is made from it, on 64-bit Intel and AMD computers.
 
-1. Download `lector.deb` from [the latest release](https://github.com/olivetty/lector/releases/latest).
-2. Open it, or run `sudo apt install ./lector.deb`.
+1. Download `bold.deb` from [the latest release](https://github.com/olivetty/lector/releases/latest).
+2. Open it, or run `sudo apt install ./bold.deb`.
 
-That is once. After that lector updates itself: it downloads a new version while you work, only the files that have changed,
+That is once. After that Bold updates itself: it downloads a new version while you work, only the files that have changed,
 and a green **Update** button starts it, with your tabs as they were. If you do not press it, the next start does. A new version
 that fails to start is given up at once, and the one before it opens in its place.
 
-To remove it: `sudo apt remove lector-browser`, and the folder `~/.local/lib/lector`, where updates come. Your profile is in
-`~/.local/share/lector`.
+To remove it: `sudo apt remove bold-browser`, and the folder `~/.local/lib/bold`, where updates come. Your profile is in
+`~/.local/share/bold`.
+
+Its name was lector until December 2026. An installed lector does not become Bold by itself: install this package, which takes its
+place, and the first start brings your tabs, history and sign-ins along.
 
 ### Build it yourself
 
@@ -63,8 +66,8 @@ cd lector
 tools/install.sh
 ```
 
-It builds lector, downloads Chromium ([CEF](https://github.com/chromiumembedded/cef)), and installs both for your user, with an icon. On
-Ubuntu it asks for your password once, for the permission that Chromium's sandbox needs. On a Mac it puts lector in Applications, for this Mac only.
+It builds Bold, downloads Chromium ([CEF](https://github.com/chromiumembedded/cef)), and installs both for your user, with an icon. On
+Ubuntu it asks for your password once, for the permission that Chromium's sandbox needs. On a Mac it puts Bold in Applications, for this Mac only.
 
 ### Two Chromiums
 
@@ -117,7 +120,7 @@ any site, and always in the same place.
 The icon in the top bar has a menu: what plays, pause, the next one, close. On GNOME it needs the extension for such icons,
 which Ubuntu has.
 
-With the window closed, lector ends when you close the card, or after five minutes of silence. `Ctrl` + `Q` and `lector --close` end it whatever
+With the window closed, Bold ends when you close the card, or after five minutes of silence. `Ctrl` + `Q` and `bold --close` end it whatever
 plays, and so does closing the window once you turn off *Keep playing when I leave*, with a right click on the toolbar.
 
 Tried on GNOME 50, with nothing to install or to turn on. The card needs X11 or XWayland, which nearly every desktop has. On a Mac it needs nothing; the icon in the
@@ -125,10 +128,10 @@ menu bar for what plays is the system's own there.
 
 ## For agents
 
-lector speaks [MCP](https://modelcontextprotocol.io). In Claude Code:
+Bold speaks [MCP](https://modelcontextprotocol.io). In Claude Code:
 
 ```bash
-claude mcp add lector -- lector --mcp
+claude mcp add bold -- bold --mcp
 ```
 
 | Tool | What it does |
@@ -144,16 +147,16 @@ robot button on that tab, and until you press it again, close the tab or go to a
 works in it, and the address bar says what it did. It cannot open addresses on your computer or your network, unless it was
 started with `--allow-private`.
 
-To see a page as an agent does, press **Agent** in the window, or run `lector --read ADDRESS`.
+To see a page as an agent does, press **Agent** in the window, or run `bold --read ADDRESS`.
 
 ## Privacy
 
-By itself, lector contacts only:
+By itself, Bold contacts only:
 
 - EasyList and uBlock Origin, once a day, for the lists of what to block;
 - Google's servers for Chromium's updates, which bring the lists of revoked certificates;
 - the same servers, once, for a spelling dictionary;
-- GitHub, a few times a day, for a new version of lector. It is taken only if it is signed with our key.
+- GitHub, a few times a day, for a new version of Bold. It is taken only if it is signed with our key.
 
 There is no Google account in the browser, and no usage statistics. Reports that sites ask browsers for, word of your clicks
 (`<a ping>`) and the shapes of the forms you meet, which Chromium sends to Google, are turned off. `tests/quiet.py` watches
@@ -171,7 +174,7 @@ never what looks like an address, an e-mail or a number.
 | **Page** | `Ctrl` + `L` address, `R` reload, `F` find, `P` print, `+` `−` `0` size; `Alt` + `←` `→` back and forward |
 | **History** | `Ctrl` + `H` |
 | **Window** | `F11` full screen, `Ctrl` + `Shift` + `I` DevTools |
-| **lector's own** | `Ctrl` + `U` the page as an agent reads it, `F12` memory, processor, tabs awake, load time, what was blocked |
+| **Bold's own** | `Ctrl` + `U` the page as an agent reads it, `F12` memory, processor, tabs awake, load time, what was blocked |
 
 On a Mac the keys are with `Cmd`, and its menu lists them: `Cmd` + `[` `]` back and forward, `Cmd` + `Y` the history.
 
@@ -179,7 +182,7 @@ On a Mac the keys are with `Cmd`, and its menu lists them: `Cmd` + `[` `]` back 
 
 - No Widevine: Netflix and Spotify do not play.
 - No extensions, no sync, no saved passwords or bookmarks yet.
-- No warning of dangerous sites: Google's service for that needs a key that lector has not.
+- No warning of dangerous sites: Google's service for that needs a key that Bold has not.
 - Linux only, for now. A Mac version is begun: it opens pages, with a menu and the keys of a Mac and the card, and links from other programs; it has no updates and no H.264 yet.
 
 ## More
@@ -187,6 +190,6 @@ On a Mac the keys are with `Cmd`, and its menu lists them: `Cmd` + `[` `]` back 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the files, the rules that are easy to break, the tests.
 - [docs/JOURNAL.md](docs/JOURNAL.md): what was decided and measured, and what was tried and left.
 
-lector is under the [GNU AGPL 3.0](LICENSE). It stands on [Chromium](https://www.chromium.org) and
+Bold is under the [GNU AGPL 3.0](LICENSE). It stands on [Chromium](https://www.chromium.org) and
 [CEF](https://github.com/chromiumembedded/cef). Ads are blocked with [Brave's engine](https://github.com/brave/adblock-rust), the EasyList and
 uBlock Origin lists, and uBlock Origin's own scripts (`data/scriptlets.json`, GPL-3.0, by Raymond Hill and contributors).

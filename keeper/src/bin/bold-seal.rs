@@ -1,8 +1,8 @@
 //! Our side of an update, not installed anywhere:
 //!
-//!   lector-seal --key FILE                         makes the key that signs, and prints its public half
-//!   lector-seal --list FOLDER VERSION              writes the list of the files of a version, in its folder
-//!   lector-seal --release FOLDER VERSION KEY OUT   the same, and in OUT all that a release needs, with the files in OUT/updates
+//!   bold-seal --key FILE                         makes the key that signs, and prints its public half
+//!   bold-seal --list FOLDER VERSION              writes the list of the files of a version, in its folder
+//!   bold-seal --release FOLDER VERSION KEY OUT   the same, and in OUT all that a release needs, with the files in OUT/updates
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -11,8 +11,8 @@ use std::path::Path;
 use std::{env, thread};
 
 use ed25519_dalek::{Signer, SigningKey};
-use lector_keeper::manifest::{Item, Manifest, copy, from_hex, hex};
-use lector_keeper::versions::Version;
+use bold_keeper::manifest::{Item, Manifest, copy, from_hex, hex};
+use bold_keeper::versions::Version;
 
 type Try<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -71,7 +71,7 @@ fn release(folder: &Path, version: &str, key: &Path, out: &Path) -> Try<()> {
 fn make_key(to: &str) -> Try<()> {
     let mut secret = [0; 32];
     File::open("/dev/urandom")?.read_exact(&mut secret)?;
-    // Never over another one: whoever has lector waits for updates signed with it.
+    // Never over another one: whoever has Bold waits for updates signed with it.
     OpenOptions::new().write(true).create_new(true).mode(0o600).open(to)?.write_all(hex(&secret).as_bytes())?;
     println!("{}", hex(SigningKey::from_bytes(&secret).verifying_key().as_bytes()));
     Ok(())
@@ -83,6 +83,6 @@ fn main() -> Try<()> {
         ["--key", to] => make_key(to),
         ["--list", folder, version] => list(Path::new(folder), version).map(|_| ()),
         ["--release", folder, version, key, out] => release(Path::new(folder), version, Path::new(key), Path::new(out)),
-        _ => Err("lector-seal --key FILE | --list FOLDER VERSION | --release FOLDER VERSION KEY OUT".into()),
+        _ => Err("bold-seal --key FILE | --list FOLDER VERSION | --release FOLDER VERSION KEY OUT".into()),
     }
 }

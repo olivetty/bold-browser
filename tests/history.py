@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from lector import BIN, Checks, home, site, until
+from bold import BIN, Checks, home, site, until
 
 check = Checks()
 folder, env = home()
@@ -36,7 +36,7 @@ seed(*[("https://github.com/", "GitHub", d, True) for d in range(1, 20)], *[("ht
 
 def start(*args):
     p = subprocess.Popen([BIN, "--password-store=basic", *args], env=env, stdout=log, stderr=log)
-    until(lambda: (folder / "lector.sock").exists())
+    until(lambda: (folder / "bold.sock").exists())
     return p
 
 
@@ -148,7 +148,7 @@ key("ctrl+l")
 typing("histo")
 picture("command")
 key("Down", "Return")
-check("a command: the history", until(lambda: front() == "lector:history"), session())
+check("a command: the history", until(lambda: front() == "bold:history"), session())
 time.sleep(0.5)
 picture("history")
 typing("rust")
@@ -166,7 +166,7 @@ typing(base + "/form")
 key("Return")
 check("from the history to a page", until(lambda: front() == "/form") and until(lambda: "/form" in visited()), visited())
 key("alt+Left")
-check("and back to it", until(lambda: front() == "lector:history"), session())
+check("and back to it", until(lambda: front() == "bold:history"), session())
 
 
 go = lambda where: (key("ctrl+l"), typing(base + where), key("Return"))
@@ -200,7 +200,7 @@ picture("history-later")
 p.terminate()
 p.wait(10)
 p = start()
-check("the history is there after a new start", until(lambda: front() == "lector:history") and "/form" in visited(), session())
+check("the history is there after a new start", until(lambda: front() == "bold:history") and "/form" in visited(), session())
 time.sleep(1)
 picture("again")
 own = folder / "profile/Default/History"

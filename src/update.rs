@@ -1,4 +1,4 @@
-//! lector's side of its updates. What brings and starts versions is `keeper/`: here it is told that this one works, asked
+//! Bold's side of its updates. What brings and starts versions is `keeper/`: here it is told that this one works, asked
 //! now and then for a newer one, and asked to start that one in the place of this.
 
 use std::cell::{Cell, RefCell};
@@ -37,17 +37,17 @@ pub fn ready() -> Option<String> {
 /// The toolbar is drawn.
 pub fn begin() {
     if BEGUN.replace(true) { return }
-    if let Some(good) = env::var_os("LECTOR_GOOD") {
+    if let Some(good) = env::var_os("BOLD_GOOD") {
         on_ui_after(WORKS, move || {
-            if let Err(e) = fs::write(&good, "") { eprintln!("lector: {}: {e}", good.display()) }
+            if let Err(e) = fs::write(&good, "") { eprintln!("bold: {}: {e}", good.display()) }
         });
     }
     // Started by hand, from where it was built: it is not ours to change.
-    if env::var_os("LECTOR_START").is_none() { return }
+    if env::var_os("BOLD_START").is_none() { return }
     // The one of this version, so that how updates come can itself be updated.
-    let Ok(keeper) = env::current_exe().map(|p| p.with_file_name("lector-start")) else { return };
+    let Ok(keeper) = env::current_exe().map(|p| p.with_file_name("bold-start")) else { return };
     thread::spawn(move || {
-        thread::sleep(env::var("LECTOR_UPDATE_AFTER").ok().and_then(|s| s.parse().ok()).map_or(FIRST, Duration::from_secs));
+        thread::sleep(env::var("BOLD_UPDATE_AFTER").ok().and_then(|s| s.parse().ok()).map_or(FIRST, Duration::from_secs));
         loop {
             // Behind everything else on the computer.
             let said = Command::new("nice").arg(&keeper).args(["--update", &version()]).stdin(Stdio::null()).stderr(Stdio::inherit()).output();
@@ -64,15 +64,15 @@ pub fn begin() {
     });
 }
 
-/// Ends this lector, and starts the newest: its tabs come back, and the agents' pipes find it by themselves.
+/// Ends this Bold, and starts the newest: its tabs come back, and the agents' pipes find it by themselves.
 pub fn restart() {
-    let Some(start) = env::var_os("LECTOR_START") else { return };
+    let Some(start) = env::var_os("BOLD_START") else { return };
     let after = std::process::id().to_string();
     match Command::new(start).args(["--after", &after]).stdin(Stdio::null()).process_group(0).spawn() {
         Ok(_) => {
             window::quit();
             mcp::hang_up();
         }
-        Err(e) => eprintln!("lector: not started anew: {e}"),
+        Err(e) => eprintln!("bold: not started anew: {e}"),
     }
 }

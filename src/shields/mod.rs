@@ -59,9 +59,9 @@ pub fn set_sites_off(sites: Vec<String>) {
     *OFF.write().unwrap() = sites.into_iter().collect();
 }
 
-/// Loads the lists kept from before, and fetches them again when they are a day old. `LECTOR_SHIELDS=off`: neither.
+/// Loads the lists kept from before, and fetches them again when they are a day old. `BOLD_SHIELDS=off`: neither.
 pub fn start() {
-    if env::var("LECTOR_SHIELDS").is_ok_and(|v| v == "off") {
+    if env::var("BOLD_SHIELDS").is_ok_and(|v| v == "off") {
         return;
     }
     thread::spawn(|| {
@@ -78,7 +78,7 @@ pub fn start() {
                         paths::write(&path, &engine.serialize());
                         raise(engine);
                     }
-                    Err(e) => eprintln!("lector: shields: {e}; those kept from before stay"),
+                    Err(e) => eprintln!("bold: shields: {e}; those kept from before stay"),
                 }
             }
             thread::sleep(DAY / 24);
@@ -104,7 +104,7 @@ fn compile() -> Result<Engine, String> {
     Ok(Engine::new_with_filter_set(set))
 }
 
-/// What was blocked: for the page each browser shows, and in all since lector started.
+/// What was blocked: for the page each browser shows, and in all since Bold started.
 static BLOCKED: Mutex<(BTreeMap<i32, u32>, u32)> = Mutex::new((BTreeMap::new(), 0));
 
 pub fn count(browser: i32) {

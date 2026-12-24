@@ -1,4 +1,4 @@
-//! The other end: what `lector --mcp` and `lector --read` are, a pipe to the lector that runs, started if none does.
+//! The other end: what `bold --mcp` and `bold --read` are, a pipe to the Bold that runs, started if none does.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::paths;
 
-/// Says one line to the running lector, if one runs.
+/// Says one line to the running Bold, if one runs.
 pub fn say(hello: &Value) -> Option<UnixStream> {
     let mut stream = UnixStream::connect(paths::socket()).ok()?;
     stream.write_all(format!("{hello}\n").as_bytes()).ok()?;
@@ -22,7 +22,7 @@ pub fn say(hello: &Value) -> Option<UnixStream> {
 
 fn start() -> Result<(), String> {
     // Through what knows the versions, if it was: this one may be old by now.
-    let program = env::var_os("LECTOR_START").map(Ok).unwrap_or_else(|| env::current_exe().map(Into::into)).map_err(|e| e.to_string())?;
+    let program = env::var_os("BOLD_START").map(Ok).unwrap_or_else(|| env::current_exe().map(Into::into)).map_err(|e| e.to_string())?;
     // Apart from this terminal, so that it can outlive the agent that started it if the person opens its window.
     Command::new(program).arg("--background").stdin(Stdio::null()).stdout(Stdio::null()).process_group(0).spawn().map(|_| ()).map_err(|e| format!("could not start: {e}"))
 }
@@ -38,10 +38,10 @@ fn wait(hello: &Value, tenths: u32) -> Option<UnixStream> {
 fn connect(hello: &Value) -> Result<UnixStream, String> {
     if let Some(stream) = say(hello) { return Ok(stream) }
     start()?;
-    wait(hello, 200).ok_or("lector did not start".into())
+    wait(hello, 200).ok_or("Bold did not start".into())
 }
 
-/// Prints what the running lector answers.
+/// Prints what the running Bold answers.
 pub fn read(hello: &Value) -> Result<(), String> {
     io::copy(&mut connect(hello)?, &mut io::stdout()).map(|_| ()).map_err(|e| e.to_string())
 }
@@ -49,7 +49,7 @@ pub fn read(hello: &Value) -> Result<(), String> {
 #[derive(Default)]
 struct Talk {
     to: Option<UnixStream>,
-    /// How the agent introduced itself: said again to a lector that has just started.
+    /// How the agent introduced itself: said again to a Bold that has just started.
     first: Option<String>,
     /// Asked, and not yet answered: the number, and the line itself.
     waits: Vec<(Value, String)>,
@@ -59,7 +59,7 @@ struct Talk {
 }
 
 impl Talk {
-    /// Passes on a line of the agent's, or keeps it for the next lector.
+    /// Passes on a line of the agent's, or keeps it for the next Bold.
     fn say(&mut self, line: String) {
         let Some(to) = self.to.as_mut() else { return self.kept.push(line) };
         let _ = to.write_all(line.as_bytes());
@@ -68,7 +68,7 @@ impl Talk {
     }
 }
 
-/// Connects an agent on standard input and output to the running lector, and to the next one when that is started anew.
+/// Connects an agent on standard input and output to the running Bold, and to the next one when that is started anew.
 pub fn pipe(hello: &Value) -> Result<(), String> {
     let mut stream = connect(hello)?;
     let talk = Arc::new(Mutex::new(Talk { to: stream.try_clone().ok(), ..Talk::default() }));
@@ -87,7 +87,7 @@ pub fn pipe(hello: &Value) -> Result<(), String> {
             if talk.ended { return Ok(()) }
             talk.to = None;
             let lost = std::mem::take(&mut talk.waits);
-            // One that ended before it answered to the introduction did nothing of what came after: a lector that was
+            // One that ended before it answered to the introduction did nothing of what came after: a Bold that was
             // killed can still be reached for a moment. The next one is asked instead.
             if again {
                 talk.kept.splice(0..0, lost.into_iter().map(|(_, line)| line));
@@ -97,7 +97,7 @@ pub fn pipe(hello: &Value) -> Result<(), String> {
             }
         };
         for (id, _) in lost {
-            let why = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "lector was started anew: read the page again" } });
+            let why = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": "Bold was started anew: read the page again" } });
             print(why.to_string().as_bytes());
         }
         // The one that comes in its place takes a moment. If none does, it did not end by its own will.

@@ -45,9 +45,9 @@ pub struct Versions {
 
 impl Versions {
     pub fn here() -> Versions {
-        let own = env::var_os("LECTOR_APP").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/lib/lector"));
+        let own = env::var_os("BOLD_APP").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/lib/bold"));
         // Each version brings its own way to update: that one is told where the package's is.
-        let start = env::var_os("LECTOR_START").map(PathBuf::from).filter(|p| p.is_file()).or_else(|| env::current_exe().ok());
+        let start = env::var_os("BOLD_START").map(PathBuf::from).filter(|p| p.is_file()).or_else(|| env::current_exe().ok());
         let base = start.and_then(|p| p.parent().map(Path::to_path_buf)).filter(|b| *b != own);
         Versions { own, base }
     }
@@ -61,7 +61,7 @@ impl Versions {
         let mut all: Vec<(Version, PathBuf)> = [Some(&self.own), self.base.as_ref()].into_iter().flatten()
             .filter_map(|r| fs::read_dir(r.join("versions")).ok()).flatten().flatten()
             .filter_map(|e| Some((Version::read(e.file_name().to_str()?)?, e.path())))
-            .filter(|(_, path)| path.join("manifest.json").is_file() && path.join("lector").is_file())
+            .filter(|(_, path)| path.join("manifest.json").is_file() && path.join("bold").is_file())
             .collect();
         all.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
         all.dedup_by_key(|(version, _)| *version);

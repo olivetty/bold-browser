@@ -1,5 +1,5 @@
 //! Light or dark, as the desktop is: for our own pages, and for the sites that ask. CEF does not follow the desktop by
-//! itself, so lector asks it (on Linux, its portal) when the window opens and each time the person comes back to it.
+//! itself, so Bold asks it (on Linux, its portal) when the window opens and each time the person comes back to it.
 
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -1,7 +1,7 @@
-// Loaded into the lector that a test starts (pressed.py) and into its card, and into no other: it gives that program key presses from the inside,
+// Loaded into the Bold that a test starts (pressed.py) and into its card, and into no other: it gives that program key presses from the inside,
 // so that nothing touches the keyboard, the mouse or the screen of whoever sits at the computer. A line each way over a socket:
 //   key MODIFIERS CODE TEXT   a key pressed and let go; MODIFIERS from "csao" (cmd, shift, alt, ctrl) or "-"
-//   title                     of lector's window, seen or hidden
+//   title                     of Bold's window, seen or hidden
 //   place                     the size of the window, and how far it is from the right and the bottom of the screen
 //   windows                   the titles of the windows that show, the one with the keys first
 //   photo FILE                a picture of the window with the keys, as the screen has it
@@ -97,7 +97,7 @@ static NSString *answer(NSString *line) {
     if ([words[0] isEqual:@"close"]) { [front() performClose:nil]; return @"ok"; }
     if ([words[0] isEqual:@"leave"]) { left = YES; give(nil); return @"ok"; }
     if ([words[0] isEqual:@"title"]) {
-        for (NSWindow *w in NSApp.windows) if ([w.title hasSuffix:@"– lector"]) return w.title;
+        for (NSWindow *w in NSApp.windows) if ([w.title hasSuffix:@"– Bold"]) return w.title;
         return @"";
     }
     if ([words[0] isEqual:@"place"]) {
@@ -137,14 +137,14 @@ static NSString *answer(NSString *line) {
 }
 
 __attribute__((constructor)) static void begin(void) {
-    const char *path = getenv("LECTOR_PRESS");
+    const char *path = getenv("BOLD_PRESS");
     if (!path) return;
     struct sockaddr_un at = { .sun_family = AF_UNIX };
     strlcpy(at.sun_path, path, sizeof at.sun_path);
     // Chromium's other processes are not to have it; the card has a door of its own.
-    card = !strcmp(getprogname(), "lector Card");
-    if (!card && strcmp(getprogname(), "lector")) return;
-    if (!card) setenv("LECTOR_PRESS", [NSString stringWithFormat:@"%s.card", path].UTF8String, 1);
+    card = !strcmp(getprogname(), "bold Card");
+    if (!card && strcmp(getprogname(), "bold")) return;
+    if (!card) setenv("BOLD_PRESS", [NSString stringWithFormat:@"%s.card", path].UTF8String, 1);
     int door = socket(AF_UNIX, SOCK_STREAM, 0);
     if (bind(door, (struct sockaddr *)&at, sizeof at) || listen(door, 1)) return;
     // Known to the system as a helper: no icon in the Dock.

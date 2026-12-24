@@ -1,4 +1,4 @@
-//! The socket of the running lector: agents, and a second `lector` that hands its address over.
+//! The socket of the running Bold: agents, and a second `bold` that hands its address over.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::Shutdown;
@@ -18,13 +18,13 @@ use crate::{paths, window};
 /// The largest message taken from an agent.
 const LARGEST: u64 = 8 << 20;
 
-/// Starts to listen. What a lector that crashed left there is in the way.
+/// Starts to listen. What a Bold that crashed left there is in the way.
 pub fn listen() {
     let path = paths::socket();
     let _ = fs::remove_file(&path);
     let listener = match UnixListener::bind(&path) {
         Ok(listener) => listener,
-        Err(e) => return eprintln!("lector: {}: {e}", path.display()),
+        Err(e) => return eprintln!("bold: {}: {e}", path.display()),
     };
     // Only this user may talk to it, wherever the folder is.
     let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
@@ -38,7 +38,7 @@ pub fn listen() {
 /// The agents' connections, by the number of the file that each is served from.
 static AGENTS: Mutex<Vec<(RawFd, UnixStream)>> = Mutex::new(Vec::new());
 
-/// Lets the agents go, and hears no others: another lector takes this one's place, and their pipes wait for it.
+/// Lets the agents go, and hears no others: another Bold takes this one's place, and their pipes wait for it.
 pub fn hang_up() {
     let _ = fs::remove_file(paths::socket());
     for (_, agent) in &*AGENTS.lock().unwrap_or_else(|e| e.into_inner()) { let _ = agent.shutdown(Shutdown::Both); }
@@ -54,7 +54,7 @@ fn serve(stream: UnixStream) {
         (n > 0).then(|| String::from_utf8_lossy(&line).into_owned())
     };
     let Some(hello) = next().and_then(|l| serde_json::from_str::<Value>(&l).ok()) else { return };
-    // Not before: another lector only looks whether one runs, says nothing, and must not end this one as it leaves.
+    // Not before: another Bold only looks whether one runs, says nothing, and must not end this one as it leaves.
     let connected = Connected::new();
     match hello["hello"].as_str() {
         Some("open") => {
@@ -71,7 +71,7 @@ fn serve(stream: UnixStream) {
         Some("read") => {
             let said = match agent::open(hello["url"].as_str().unwrap_or_default(), false, true) {
                 Ok(o) => format!("Title: {}\nURL: {}\n\n{}", o.page.title, o.page.url, o.page.text),
-                Err(why) => format!("lector: {why}\n"),
+                Err(why) => format!("bold: {why}\n"),
             };
             let _ = out.write_all(said.as_bytes());
         }

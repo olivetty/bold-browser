@@ -10,7 +10,7 @@ import sys
 import time
 
 from gnome import Gnome
-from lector import BIN, PAGES, ROOT, Checks, home, scratch, site, until
+from bold import BIN, PAGES, ROOT, Checks, home, scratch, site, until
 
 PATH, PLAYER = "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player"
 CTRL, Q, TAB = 29, 16, 15
@@ -18,7 +18,7 @@ SHADOW, GAP = 22, 16
 
 check = Checks()
 folder, env = home()
-clip = pathlib.Path(scratch("lector-mini-")) / "clip.webm"
+clip = pathlib.Path(scratch("bold-mini-")) / "clip.webm"
 subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i", "sine", "-t", "20",
                 "-c:v", "libvpx", "-b:v", "300k", "-c:a", "libopus", str(clip)], check=True)
 PLAY = """<title>NAME</title><body style="margin:0"><button style="width:100vw;height:200px" onclick="m.paused ? m.play() : m.pause()">Play</button><TAG id=m loop></TAG><script>
@@ -40,16 +40,16 @@ session = folder / "session.json"
 
 
 def keep(*pages, front=0, **more):
-    """The tabs that lector will open with."""
+    """The tabs that Bold will open with."""
     tabs = [{"url": base + p, "title": p} for p in pages]
     session.write_text(json.dumps({"window": [900, 600, False], "tabs": tabs, "front": front, "stats": False, "shields_off": [], **more}))
 
 
 share = folder / ".local/share"
 (share / "applications").mkdir(parents=True)
-(share / "applications/lector.desktop").write_text((ROOT / "data/lector.desktop").read_text().replace("@BIN@", BIN))
+(share / "applications/bold.desktop").write_text((ROOT / "data/bold.desktop").read_text().replace("@BIN@", BIN))
 (share / "icons/hicolor/128x128/apps").mkdir(parents=True)
-shutil.copy(ROOT / "data/icon/lector-128.png", share / "icons/hicolor/128x128/apps/lector.png")
+shutil.copy(ROOT / "data/icon/bold-128.png", share / "icons/hicolor/128x128/apps/bold.png")
 extensions, settings = "'ubuntu-appindicators@ubuntu.com'", ""
 if len(sys.argv) > 2:
     # The desktop of somebody: their extensions too.
@@ -75,12 +75,12 @@ def shown(name):
 
 
 def window():
-    return shown("lector")
+    return shown("bold")
 
 
 def card():
     """Where the card is, without its shadow, if it is seen: x, y, width, height."""
-    now = shown("lector-card")
+    now = shown("bold-card")
     return now and [now[0] + SHADOW, now[1] + SHADOW, now[2] - 2 * SHADOW, now[3] - 2 * SHADOW]
 
 
@@ -120,7 +120,7 @@ def moving(large=False):
 
 
 def still_art():
-    """lector's icon, where the page gives no picture: its orange, which Chromium's logo has not. It does not move."""
+    """Bold's icon, where the page gives no picture: its lime, which Chromium's logo has not. It does not move."""
     x, y, *_ = card()
     seen = []
     for i in range(2):
@@ -128,7 +128,7 @@ def still_art():
         seen.append(subprocess.run(["convert", f"{desk.pictures}/art.png", "-crop", f"50x46+{x + 18}+{y + 18}", "+repage", "-depth", "8", "rgb:-"], capture_output=True).stdout)
         time.sleep(0.4)
     art = seen[0]
-    return seen[0] == seen[1] and sum(r > 220 and 60 < g < 170 and b < 90 for r, g, b in zip(art[::3], art[1::3], art[2::3])) > 40
+    return seen[0] == seen[1] and sum(190 < r < 230 and g > 230 and b < 90 for r, g, b in zip(art[::3], art[1::3], art[2::3])) > 40
 
 
 def still():
@@ -146,7 +146,7 @@ ITEM = "Object.entries(Main.panel.statusArea).filter(([k, v]) => k.startsWith('a
 
 
 def icon():
-    """The words of the menu of lector's icon in the top bar, if it is there."""
+    """The words of the menu of Bold's icon in the top bar, if it is there."""
     return desk.eval(f"(i => i ? i.menu._getMenuItems().map(m => m.label?.text ?? '') : null)({ITEM})")
 
 
@@ -195,7 +195,7 @@ def ended(p):
 
 
 def others():
-    """Another program's window, over lector's."""
+    """Another program's window, over Bold's."""
     q = subprocess.Popen(["gjs", "-c", "imports.gi.versions.Gtk = '4.0'; const {Gtk, GLib} = imports.gi; Gtk.init(); new Gtk.Window({title: 'Other program', default_width: 500, default_height: 300}).present(); new GLib.MainLoop(null, false).run()"], env=desk.env, stdout=log, stderr=log)
     atexit.register(q.terminate)
     until(lambda: any(w[0] == "Other program" for w in desk.windows("w.get_title()")))
@@ -213,7 +213,7 @@ check("no icon while nothing plays", icon() is None, icon())
 check("a video plays", play(), state())
 time.sleep(0.6)
 check("no card while the person looks at it", not card(), card())
-check("the top bar has an icon, with a menu", until(icon, 3) and icon()[0].startswith("Film") and "Pause" in icon() and "Close lector" in icon(), icon())
+check("the top bar has an icon, with a menu", until(icon, 3) and icon()[0].startswith("Film") and "Pause" in icon() and "Close Bold" in icon(), icon())
 cross()
 check("closed while it plays: the window goes, the card comes", until(lambda: not window() and card()), (desk.windows("w.get_title()"), card()))
 time.sleep(1)
@@ -287,7 +287,7 @@ cross()
 until(lambda: not window() and card())
 time.sleep(0.5)
 press("close")
-check("the card's cross ends lector", ended(p), p.poll())
+check("the card's cross ends Bold", ended(p), p.poll())
 check("and the desktop is empty", until(lambda: icon() is None and not card(), 5), (icon(), card()))
 check("the tabs are kept", len(titles()) == 2, titles())
 
@@ -311,13 +311,13 @@ q = others()
 check("another program in front: the card", until(card), desk.windows("w.get_title()", "w.has_focus()"))
 time.sleep(0.5)
 desk.picture("mini-over")
-check("over it, and without its keys", desk.windows("w.get_title()", "w.has_focus()")[-1][0] == "lector-card" and ["Other program", True] in desk.windows("w.get_title()", "w.has_focus()"), desk.windows("w.get_title()", "w.has_focus()"))
+check("over it, and without its keys", desk.windows("w.get_title()", "w.has_focus()")[-1][0] == "bold-card" and ["Other program", True] in desk.windows("w.get_title()", "w.has_focus()"), desk.windows("w.get_title()", "w.has_focus()"))
 press("home")
-check("the arrows bring lector over the other program", until(lambda: window()[4] and not card()) and state() == "Playing", (state(), desk.windows("w.get_title()", "w.has_focus()")))
+check("the arrows bring Bold over the other program", until(lambda: window()[4] and not card()) and state() == "Playing", (state(), desk.windows("w.get_title()", "w.has_focus()")))
 desk.eval("global.get_window_actors().find(a => a.meta_window.get_title() === 'Other program').meta_window.activate(0)")
 until(card)
 q.terminate()
-check("lector in front again: no card", until(lambda: not card()), desk.windows("w.get_title()", "w.has_focus()"))
+check("Bold in front again: no card", until(lambda: not card()), desk.windows("w.get_title()", "w.has_focus()"))
 minimize()
 check("minimized: the card", until(card), desk.windows("w.get_title()", "w.minimized"))
 choose("Film plays 0")
@@ -326,7 +326,7 @@ desk.keys(CTRL, TAB)
 until(card)
 time.sleep(0.5)
 press("close")
-check("its cross stops it, and lector stays", until(lambda: state() != "Playing" and not card() and window(), 5), (state(), card()))
+check("its cross stops it, and Bold stays", until(lambda: state() != "Playing" and not card() and window(), 5), (state(), card()))
 desk.keys(CTRL, TAB)
 time.sleep(1.5)
 play()
@@ -341,8 +341,8 @@ cross()
 check("a video in another site's frame goes on", until(lambda: not window() and card()) and state() == "Playing", (state(), desk.windows("w.get_title()")))
 time.sleep(1)
 check("and is seen", moving(), card())
-choose("Close lector")
-check("the menu ends lector", ended(p), p.poll())
+choose("Close Bold")
+check("the menu ends Bold", ended(p), p.poll())
 
 # As large a video as the card needs, where the site lets it be chosen.
 keep("/tube", "/other")
@@ -368,9 +368,9 @@ cross()
 check("sound alone goes on, with the card", until(lambda: not window() and card()) and state() == "Playing", (state(), desk.windows("w.get_title()")))
 time.sleep(0.6)
 desk.picture("mini-song")
-check("with lector's icon where the page gives no picture", still_art())
+check("with Bold's icon where the page gives no picture", still_art())
 subprocess.run([BIN, "--close"], env=desk.env, stdout=log, stderr=log)
-check("and ends with lector --close", ended(p), p.poll())
+check("and ends with bold --close", ended(p), p.poll())
 
 # Nothing that plays, and the person's choice.
 keep("/film", "/other")
@@ -388,6 +388,6 @@ keep("/opens")
 p = start()
 x, y, w, *_ = window()
 desk.click(x + w // 2, y + 84 + 100)
-check("a window of the page has lector's name and its own title", until(lambda: len(desk.windows("w.get_title()")) == 2) and all(n == "lector" for n, _ in desk.windows("w.get_wm_class()", "w.get_title()")), desk.windows("w.get_wm_class()", "w.get_title()"))
+check("a window of the page has Bold's name and its own title", until(lambda: len(desk.windows("w.get_title()")) == 2) and all(n == "bold" for n, _ in desk.windows("w.get_wm_class()", "w.get_title()")), desk.windows("w.get_wm_class()", "w.get_title()"))
 p.terminate()
 check.done()

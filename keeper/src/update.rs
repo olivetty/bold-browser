@@ -15,7 +15,7 @@ use crate::manifest::{Item, Manifest, copy, is};
 use crate::versions::{Mark, Version, Versions};
 
 /// Where our releases are. The files of all versions are in one of their own, `updates`, by what is in them. Tests build with their own.
-const SOURCE: &str = match option_env!("LECTOR_UPDATES") { Some(url) => url, None => "https://github.com/olivetty/lector/releases" };
+const SOURCE: &str = match option_env!("BOLD_UPDATES") { Some(url) => url, None => "https://github.com/olivetty/lector/releases" };
 
 /// The version to start next, if it is newer than the one that `runs`.
 pub fn update(versions: &Versions, runs: Option<Version>) -> Result<Option<Version>, String> {
@@ -33,7 +33,7 @@ pub fn update(versions: &Versions, runs: Option<Version>) -> Result<Option<Versi
 
 fn bring(versions: &Versions) -> Result<(), String> {
     let web = Agent::config_builder()
-        .user_agent(concat!("lector/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("bold/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .timeout_recv_body(Some(Duration::from_secs(3600)))

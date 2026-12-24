@@ -5,7 +5,7 @@ import os
 import subprocess
 import time
 
-from lector import BIN, PAGES, Checks, home, scratch, site, until
+from bold import BIN, PAGES, Checks, home, scratch, site, until
 
 PAGES["/sound"] = """<title>Sound</title><button style="width:600px;height:400px" onclick="
 const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination); o.start()">Play</button>"""
@@ -13,7 +13,7 @@ const c = new AudioContext(), o = c.createOscillator(); o.connect(c.destination)
 check = Checks()
 folder, env = home()
 base = site()
-runtime = scratch("lector-sound-")
+runtime = scratch("bold-sound-")
 (folder / ".local/state/wireplumber").mkdir(parents=True)
 (folder / ".local/state/wireplumber/stream-properties").write_text(
     '[stream-properties]\nOutput/Audio:application.name:Chromium={"channelMap":["FL", "FR"], "channelVolumes":[1.0, 1.0], "mute":false, "volume":0.0}\n')
@@ -52,7 +52,7 @@ time.sleep(0.5)
 subprocess.run(["xdotool", "mousemove", "200", "300", "click", "1"], env=env)
 check("the page plays", until(streams), streams())
 time.sleep(0.5)
-check("as lector, and is heard", streams() == [("lector", 1.0)], streams())
+check("as Bold, and is heard", streams() == [("Bold", 1.0)], streams())
 p.terminate()
 p.wait(10)
 for s in reversed(started):

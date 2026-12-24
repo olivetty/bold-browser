@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 
-from lector import BIN, PAGES, Agent, Checks, home, running, site, until
+from bold import BIN, PAGES, Agent, Checks, home, running, site, until
 from pressed import Pressed, end
 
 # What the page is asked shows in its title. Nothing is really copied: the clipboard is the person's.
@@ -22,7 +22,7 @@ base = site()
 pictures = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else folder)
 
 
-def Lector(*args):
+def Bold(*args):
     return Pressed(folder, env, base, *args)
 
 
@@ -42,12 +42,12 @@ def becomes(name, what, wanted, seconds=6):
     check(name, until(lambda: what() == wanted, seconds), (what(), wanted))
 
 
-# The system ends a program that asks for one of these without a text; when lector is started from here it asks another in lector's place.
+# The system ends a program that asks for one of these without a text; when Bold is started from here it asks another in Bold's place.
 info = plistlib.loads((pathlib.Path(BIN).parent.parent / "Info.plist").read_bytes())
 for what in ["BluetoothAlways", "Camera", "Microphone"]:
-    check(f"why lector may want {what}", info.get(f"NS{what}UsageDescription"))
+    check(f"why Bold may want {what}", info.get(f"NS{what}UsageDescription"))
 
-m = Lector(base + "/other")
+m = Bold(base + "/other")
 becomes("the first page", titles, ["Other"])
 
 # Tabs.
@@ -71,7 +71,7 @@ m.key("t", "cs")
 becomes("Cmd+Shift+T brings it back", titles, ["Other", "Long"])
 
 # From another program.
-check("lector opens links and pages", {s for t in info.get("CFBundleURLTypes", []) for s in t["CFBundleURLSchemes"]} == {"http", "https"} and info.get("CFBundleDocumentTypes"))
+check("Bold opens links and pages", {s for t in info.get("CFBundleURLTypes", []) for s in t["CFBundleURLSchemes"]} == {"http", "https"} and info.get("CFBundleDocumentTypes"))
 m.say("open " + base + "/tall")
 becomes("a link in another program: a tab in front", lambda: (titles(), front()), (["Other", "Long", "Tall"], "Tall"))
 m.say("open javascript:alert(1)")
@@ -130,26 +130,26 @@ tabs = [t["url"] for t in session()["tabs"]]
 m.key("q", "c")
 check("Cmd+Q ends it", until(lambda: m.p.poll() is not None, 10) is not None and m.p.returncode == 0, m.p.poll())
 check("with nothing left behind", until(lambda: not running(folder), 5), running(folder))
-m = Lector()
+m = Bold()
 becomes("the tabs come back", lambda: [t["url"] for t in session()["tabs"]], tabs)
 m.say("quit")
 check("Quit from the Dock", until(lambda: m.p.poll() is not None, 10) is not None, m.p.poll())
 
 
-# An agent's lector is not among the applications of the desktop. This one is started by the agent, and the system is asked.
+# An agent's Bold is not among the applications of the desktop. This one is started by the agent, and the system is asked.
 def kind():
     return [subprocess.run(["lsappinfo", "info", "-only", "ApplicationType", str(p)], capture_output=True, text=True).stdout.strip() for p in running(folder)]
 
 
 until(lambda: not running(folder), 5)
 agent = Agent(env, "--allow-private")
-check("an agent's lector reads", "A second page" in agent.call("read", url=base + "/other"))
+check("an agent's Bold reads", "A second page" in agent.call("read", url=base + "/other"))
 check("and has no icon in the Dock", kind() == ['"ApplicationType"="UIElement"'], kind())
 agent.end()
 until(lambda: not running(folder), 10)
 
 # It is one while it has a window.
-m = Lector("--background")
+m = Bold("--background")
 agent = Agent(env, "--allow-private")
 agent.call("read", url=base + "/other")
 check("no window, no icon, and not in front", (m.windows(), m.say("dock")) == ([""], "none 0"), (m.windows(), m.say("dock")))
@@ -163,5 +163,5 @@ check("Cmd+Q closes the window", until(lambda: m.windows() == [""], 8), m.window
 check("and takes the icon away", until(lambda: m.say("dock").startswith("none"), 3), m.say("dock"))
 check("the agent goes on", m.p.poll() is None and "Chapter 1" in agent.call("read", url=base + "/long"), m.p.poll())
 agent.end()
-check("and lector ends with it", until(lambda: m.p.poll() is not None, 10) is not None, m.p.poll())
+check("and Bold ends with it", until(lambda: m.p.poll() is not None, 10) is not None, m.p.poll())
 check.done()

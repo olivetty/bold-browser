@@ -1,23 +1,23 @@
 #!/bin/bash
-# Builds lector and installs it for this user, as one more version beside those that are there: tools/install.sh
+# Builds Bold and installs it for this user, as one more version beside those that are there: tools/install.sh
 # The next start takes it, and goes back to the one before if it fails. Only the sandbox's permission needs root, once.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # On a Mac it is one application, moved among the others: tools/install.sh [FOLDER]
 if [ "$(uname)" = Darwin ]; then
-    app="${1:-/Applications}/lector.app"
+    app="${1:-/Applications}/The Bold Browser.app"
     # Chromium starts more of its processes from there for as long as it runs: they must stay of one version.
-    ! pgrep -qf "^$app/Contents/MacOS/lector" || { echo "install: lector runs. Quit it with Cmd + Q, then try again." >&2; exit 1; }
+    ! pgrep -qf "^$app/Contents/MacOS/bold" || { echo "install: Bold runs. Quit it with Cmd + Q, then try again." >&2; exit 1; }
     tools/mac.sh
     rm -rf "$app"
-    mv dist/lector.app "$app"
+    mv "dist/The Bold Browser.app" "$app"
     echo "Installed: $app. At its first start macOS asks for your password, for the key that keeps your cookies."
     exit
 fi
 
-lib="$HOME/.local/lib/lector"
-bin="$HOME/.local/bin/lector"
+lib="$HOME/.local/lib/bold"
+bin="$HOME/.local/bin/bold"
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 
 cargo build --release --workspace
@@ -41,27 +41,25 @@ if [ -n "$last" ]; then
         ! cmp -s "$new/$file" "$lib/versions/$release+$last/$file" || ln -f "$lib/versions/$release+$last/$file" "$new/$file"
     done
 fi
-# lector before 0.3 was in this folder itself. One that still runs from there needs its files.
-if [ -z "$(find /proc/[0-9]*/exe -maxdepth 0 -lname "$lib/lector*" 2>/dev/null)" ]; then
-    find "$lib" -mindepth 1 -maxdepth 1 ! -name versions ! -name state ! -name 'lector-start*' -exec rm -rf {} +
-fi
-"$built/lector-seal" --list "$new" "$version"
+"$built/bold-seal" --list "$new" "$version"
 mv "$new" "$lib/versions/$version"
-install -m755 "$built/lector-start" "$lib/lector-start.new"
-mv "$lib/lector-start.new" "$lib/lector-start"
-ln -sf "$lib/lector-start" "$bin"
+install -m755 "$built/bold-start" "$lib/bold-start.new"
+mv "$lib/bold-start.new" "$lib/bold-start"
+ln -sf "$lib/bold-start" "$bin"
+# Its name was lector. That one's icon and command would start it again; its versions stay in ~/.local/lib/lector until they are deleted by hand.
+rm -f "$HOME/.local/bin/lector" "$share/applications/lector.desktop"
 
 for size in 48 128 256 512; do
-    install -Dm644 "data/icon/lector-$size.png" "$share/icons/hicolor/${size}x$size/apps/lector.png"
+    install -Dm644 "data/icon/bold-$size.png" "$share/icons/hicolor/${size}x$size/apps/bold.png"
 done
-sed "s|@BIN@|$bin|" data/lector.desktop > "$share/applications/lector.desktop"
+sed "s|@BIN@|$bin|" data/bold.desktop > "$share/applications/bold.desktop"
 gtk-update-icon-cache -qtf "$share/icons/hicolor" 2>/dev/null || true
 update-desktop-database -q "$share/applications" 2>/dev/null || true
-echo "Installed lector $version in $lib."
+echo "Installed Bold $version in $lib."
 
-if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ] && ! cmp -s data/lector.apparmor /etc/apparmor.d/lector; then
-    echo "Ubuntu needs a permission for the sandbox, once: this asks for your password and writes /etc/apparmor.d/lector."
-    sudo install -m644 data/lector.apparmor /etc/apparmor.d/lector
-    sudo apparmor_parser -r /etc/apparmor.d/lector
+if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ] && ! cmp -s data/bold.apparmor /etc/apparmor.d/bold; then
+    echo "Ubuntu needs a permission for the sandbox, once: this asks for your password and writes /etc/apparmor.d/bold."
+    sudo install -m644 data/bold.apparmor /etc/apparmor.d/bold
+    sudo apparmor_parser -r /etc/apparmor.d/bold
 fi
-echo "Ready: open lector from its icon."
+echo "Ready: open Bold from its icon."

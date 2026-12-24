@@ -1,9 +1,9 @@
 [package]
-name = "lector-card"
+name = "bold-card"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The card in the corner and the icon in the top bar, for what lector plays"
+description = "The card in the corner and the icon in the top bar, for what Bold plays"
 
 [dependencies]
 base64 = "0.23.1"

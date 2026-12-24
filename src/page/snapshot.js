@@ -1,10 +1,10 @@
-// What the page shows now, as HTML for lector's converter: the elements a person can see, with their real style,
+// What the page shows now, as HTML for Bold's converter: the elements a person can see, with their real style,
 // open shadow roots and same-origin frames included, and data-ref on each one that can be acted on.
 // Runs in a world of its own, so the page sees neither this script nor the numbers, which stay with their elements.
 (() => {
   const g = globalThis;
-  g.lector ??= { next: 1, refs: new WeakMap(), elements: new Map() };
-  const seen = g.lector;
+  g.bold ??= { next: 1, refs: new WeakMap(), elements: new Map() };
+  const seen = g.bold;
   const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS', 'OBJECT', 'EMBED', 'VIDEO', 'AUDIO', 'HEAD', 'LINK', 'META']);
   const empty = new Set(['BR', 'HR', 'IMG', 'INPUT', 'WBR']);
   const keep = ['href', 'alt', 'type', 'name', 'placeholder', 'aria-label', 'title', 'role', 'start', 'hreflang', 'open', 'disabled'];

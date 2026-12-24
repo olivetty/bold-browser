@@ -1,5 +1,5 @@
 // Writes data/scriptlets.json, the small scripts that uBlock's rules name (`##+js(...)`), in the form the ad-block
-// engine takes. They run inside pages, so they are kept here at one version and never fetched while lector runs.
+// engine takes. They run inside pages, so they are kept here at one version and never fetched while Bold runs.
 //
 //   git clone https://github.com/gorhill/uBlock && node tools/scriptlets.mjs uBlock
 //

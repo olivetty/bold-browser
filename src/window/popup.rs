@@ -1,4 +1,4 @@
-//! A window that a page opened, such as a sign-in, or DevTools: under lector's name, with the title of its page.
+//! A window that a page opened, such as a sign-in, or DevTools: under Bold's name, with the title of its page.
 //! CEF's own has neither.
 
 use std::cell::RefCell;
@@ -25,7 +25,7 @@ wrap_window_delegate! {
     impl WindowDelegate {
         fn on_window_created(&self, window: Option<&mut Window>) {
             let (Some(window), Some(view)) = (window, self.view.borrow().clone()) else { return };
-            window.set_title(Some(&string("lector")));
+            window.set_title(Some(&string("The Bold Browser")));
             window.set_to_fill_layout();
             window.add_child_view(Some(&mut View::from(&view)));
             window.show();

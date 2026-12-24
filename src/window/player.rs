@@ -1,4 +1,4 @@
-//! The card in the corner and the icon in the top bar, for what plays: a small program of ours, `lector-card`, which this
+//! The card in the corner and the icon in the top bar, for what plays: a small program of ours, `bold-card`, which this
 //! starts with the window and speaks with, a line of JSON each way. It learns the title, the time and the rest from
 //! Chromium's own media controls (MPRIS, or `now.rs` on a Mac); here, only what those do not know: whether the person is away from what plays,
 //! and the pictures of its video.
@@ -40,13 +40,13 @@ thread_local!(static LINE: RefCell<Line> = RefCell::default());
 
 /// Starts the card. It waits, unseen, until something plays.
 pub fn start() {
-    // On a Mac it is an application of its own, or the system would take it for lector.
-    let place = if cfg!(target_os = "macos") { "../Frameworks/lector Card.app/Contents/MacOS/lector Card" } else { "lector-card" };
+    // On a Mac it is an application of its own, or the system would take it for Bold.
+    let place = if cfg!(target_os = "macos") { "../Frameworks/bold Card.app/Contents/MacOS/bold Card" } else { "bold-card" };
     let Ok(program) = env::current_exe().map(|p| p.with_file_name(place)) else { return };
     let name = format!("org.mpris.MediaPlayer2.chromium.instance{}", std::process::id());
     let mut child = match Command::new(program).arg(name).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() {
         Ok(child) => child,
-        Err(e) => return eprintln!("lector: no card for what plays: {e}"),
+        Err(e) => return eprintln!("bold: no card for what plays: {e}"),
     };
     let (input, output) = (child.stdin.take(), child.stdout.take());
     // One that hangs gets no more pictures, and holds nothing up.
@@ -66,7 +66,7 @@ pub fn start() {
     tell();
 }
 
-/// It should not end before lector does. It is started again, but not over and over.
+/// It should not end before Bold does. It is started again, but not over and over.
 fn ended() {
     let long = LINE.with_borrow_mut(|l| {
         (l.card, l.width) = (None, 0);

@@ -1,9 +1,9 @@
 [package]
-name = "lector-keeper"
+name = "bold-keeper"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Starts the best version of lector there is, and brings new ones"
+description = "Starts the best version of Bold there is, and brings new ones"
 
 [dependencies]
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }

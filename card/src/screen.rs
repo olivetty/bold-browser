@@ -54,8 +54,8 @@ impl Screen {
         let how = CreateWindowAux::new().override_redirect(1).colormap(colors).border_pixel(0).background_pixel(0).event_mask(events);
         x.create_window(32, window, root, 0, 0, 1, 1, 0, WindowClass::INPUT_OUTPUT, visual, &how)?.check()?;
         x.create_gc(gc, window, &CreateGCAux::new())?.check()?;
-        x.change_property8(PropMode::REPLACE, window, AtomEnum::WM_NAME, AtomEnum::STRING, b"lector-card")?;
-        x.change_property8(PropMode::REPLACE, window, AtomEnum::WM_CLASS, AtomEnum::STRING, b"lector-card\0lector-card\0")?;
+        x.change_property8(PropMode::REPLACE, window, AtomEnum::WM_NAME, AtomEnum::STRING, b"bold-card")?;
+        x.change_property8(PropMode::REPLACE, window, AtomEnum::WM_CLASS, AtomEnum::STRING, b"bold-card\0bold-card\0")?;
         // The work area changes with the desktop's panels, and with its screens.
         x.change_window_attributes(root, &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE))?;
         x.randr_select_input(root, x11rb::protocol::randr::NotifyMask::SCREEN_CHANGE)?;

@@ -1,4 +1,4 @@
-"""For the tests of the window on a Mac: a lector that nobody sees, which gets its keys and clicks from the inside (press.m)."""
+"""For the tests of the window on a Mac: a Bold that nobody sees, which gets its keys and clicks from the inside (press.m)."""
 import json
 import os
 import signal
@@ -9,7 +9,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from lector import BIN, running, until
+from bold import BIN, running, until
 
 CODES = {"a": 0, "f": 3, "z": 6, "x": 7, "c": 8, "v": 9, "q": 12, "w": 13, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "9": 25, "=": 24, "-": 27, "0": 29,
          "]": 30, "u": 32, "[": 33, "i": 34, "l": 37, "\r": 36, "\t": 48, "\x1b": 53, "\uf70f": 111}
@@ -47,7 +47,7 @@ class Pressed(Door):
         for old in folder.glob("press.sock*"):
             old.unlink()
         with open(folder / "log", "a") as log:
-            self.p = subprocess.Popen([BIN, "--use-mock-keychain", *args], env=dict(env, DYLD_INSERT_LIBRARIES=str(library), LECTOR_PRESS=str(door)), stdout=log, stderr=log)
+            self.p = subprocess.Popen([BIN, "--use-mock-keychain", *args], env=dict(env, DYLD_INSERT_LIBRARIES=str(library), BOLD_PRESS=str(door)), stdout=log, stderr=log)
         super().__init__(door)
         until(lambda: "--background" in args or self.windows() != [""])
         time.sleep(1)

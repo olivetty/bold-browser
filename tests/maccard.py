@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 
-from lector import PAGES, Checks, home, running, site, until
+from bold import PAGES, Checks, home, running, site, until
 from pressed import Pressed, end
 
 check = Checks()

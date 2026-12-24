@@ -1,4 +1,4 @@
-//! What lector's processes use: this one and those it started, as each system counts it.
+//! What Bold's processes use: this one and those it started, as each system counts it.
 
 pub use system::{spent, weigh};
 
@@ -10,7 +10,7 @@ mod system {
     /// The kernel counts a process's time in hundredths of a second.
     const TICKS: f64 = 100.0;
 
-    /// Lector's processes, and the processor time each has spent, in seconds.
+    /// Bold's processes, and the processor time each has spent, in seconds.
     pub fn spent() -> HashMap<u32, f64> {
         let mut parents = HashMap::new();
         let mut spent = HashMap::new();
@@ -47,10 +47,10 @@ mod system {
 
     use libc::{c_int, rusage_info_v2};
 
-    /// Of the helpers of one lector there are some tens; more than this are not counted.
+    /// Of the helpers of one Bold there are some tens; more than this are not counted.
     const MOST: usize = 1024;
 
-    /// Lector's processes, and the processor time each has spent, in seconds.
+    /// Bold's processes, and the processor time each has spent, in seconds.
     pub fn spent() -> HashMap<u32, f64> {
         let tick = tick();
         let mut spent = HashMap::new();

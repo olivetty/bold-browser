@@ -3,11 +3,11 @@ import base64
 import pathlib
 import subprocess
 
-from lector import PAGES, Agent, Checks, home, scratch, site, until
+from bold import PAGES, Agent, Checks, home, scratch, site, until
 
 check = Checks()
 folder, env = home()
-file = pathlib.Path(scratch("lector-media-")) / "clip.mp4"
+file = pathlib.Path(scratch("bold-media-")) / "clip.mp4"
 subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25", "-f", "lavfi", "-i", "sine", "-t", "2",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(file)], check=True)
 PAGES["/clip"] = """<title>Clip</title><h1>Clip</h1><p id=can></p><p id=was>waiting</p><script>

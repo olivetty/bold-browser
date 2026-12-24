@@ -1,4 +1,4 @@
-//! The list under the address: what is open, where the person has been, what lector can do, and what was typed.
+//! The list under the address: what is open, where the person has been, what Bold can do, and what was typed.
 //!
 //! Enter does what the first row says. That is what was typed, or what it is the beginning of; an open tab of that site;
 //! or what was chosen twice after typing the same. What comes later, from the search engine, is only added at the end.
@@ -40,7 +40,7 @@ const ACTIONS: [(&str, &str, &str, &str); 20] = [
     ("Full screen", "fullscreen", "fullscreen", "F11"),
     ("Measurements", "memory processor stats", "stats", "F12"),
     ("Developer tools", "devtools inspect", "tools", "Ctrl+Shift+I"),
-    ("Quit lector", "exit close", "quit", "Ctrl+Q"),
+    ("Quit Bold", "exit close", "quit", "Ctrl+Q"),
 ];
 
 /// Sites that can be searched from here: the beginning of the name, Tab, and the words.

@@ -1,4 +1,4 @@
-//! Where lector keeps things. `LECTOR_HOME` puts them all in one folder, for tests.
+//! Where Bold keeps things. `BOLD_HOME` puts them all in one folder, for tests.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -21,10 +21,15 @@ fn base((variable, fallback): Kind) -> PathBuf {
     }
 }
 
+/// The folders of a program of this name: its data first, with the lock in it. On a Mac two of them are one.
+pub fn places(name: &str) -> [PathBuf; 3] {
+    [DATA, STATE, CACHE].map(|kind| base(kind).join(name))
+}
+
 fn folder(kind: Kind) -> PathBuf {
-    let folder = match env::var_os("LECTOR_HOME") {
+    let folder = match env::var_os("BOLD_HOME") {
         Some(home) => home.into(),
-        None => base(kind).join("lector"),
+        None => base(kind).join("bold"),
     };
     let _ = fs::create_dir_all(&folder);
     // Chromium refuses a profile that is reached through a link, as all of `/tmp` is on a Mac.
@@ -54,15 +59,15 @@ pub fn shields() -> PathBuf {
     folder(CACHE).join("lists.dat")
 }
 
-/// Where the running lector listens. The folder is the user's own: nobody else can connect.
+/// Where the running Bold listens. The folder is the user's own: nobody else can connect.
 pub fn socket() -> PathBuf {
-    match env::var_os("XDG_RUNTIME_DIR").filter(|_| env::var_os("LECTOR_HOME").is_none()) {
-        Some(folder) => PathBuf::from(folder).join("lector.sock"),
-        None => folder(STATE).join("lector.sock"),
+    match env::var_os("XDG_RUNTIME_DIR").filter(|_| env::var_os("BOLD_HOME").is_none()) {
+        Some(folder) => PathBuf::from(folder).join("bold.sock"),
+        None => folder(STATE).join("bold.sock"),
     }
 }
 
-/// Held by the one lector that runs.
+/// Held by the one Bold that runs.
 pub fn lock() -> PathBuf {
     folder(DATA).join("lock")
 }
@@ -75,13 +80,13 @@ pub fn write_own(path: &PathBuf, bytes: &[u8]) {
         OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&new)?.write_all(bytes)?;
         fs::rename(&new, path)
     };
-    if let Err(e) = made() { eprintln!("lector: {} not written: {e}", path.display()) }
+    if let Err(e) = made() { eprintln!("bold: {} not written: {e}", path.display()) }
 }
 
 /// Writes a file whole or not at all.
 pub fn write(path: &PathBuf, bytes: &[u8]) {
     let new = path.with_extension("new");
     if let Err(e) = fs::write(&new, bytes).and_then(|()| fs::rename(&new, path)) {
-        eprintln!("lector: {} not written: {e}", path.display());
+        eprintln!("bold: {} not written: {e}", path.display());
     }
 }

@@ -6,7 +6,7 @@ import sys
 import time
 
 from gnome import Gnome
-from lector import BIN, Checks, home, site, until
+from bold import BIN, Checks, home, site, until
 
 check = Checks()
 folder, env = home()
@@ -21,7 +21,7 @@ check("GNOME starts", desk.started)
 def frame():
     """Where the window is: x, y, width, height, maximized, minimized."""
     found = desk.windows("r.x", "r.y", "r.width", "r.height", "w.is_maximized?.() ?? w.get_maximized() === 3", "w.minimized", "w.get_wm_class()")
-    return next((w[:6] for w in found if w[6] == "lector"), None)
+    return next((w[:6] for w in found if w[6] == "bold"), None)
 
 
 env = dict(desk.env, WAYLAND_DEBUG="client")
@@ -87,7 +87,7 @@ if p.poll() is None:
     p.terminate()
     p.wait(5)
 wire = (folder / "wire").read_text(errors="replace")
-check("its name, which ties it to its icon", 'set_app_id("lector")' in wire, set(re.findall(r'set_app_id\("[^"]*"\)', wire)))
+check("its name, which ties it to its icon", 'set_app_id("bold")' in wire, set(re.findall(r'set_app_id\("[^"]*"\)', wire)))
 # Without a GPU, a resize asks for pictures of the old size that are gone already. On NVIDIA, Chromium says that Vulkan
 # does not go with Wayland and goes on without it: Chrome writes the same.
 known = ("shared_image_manager", "is not compatible with Vulkan")
