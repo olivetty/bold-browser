@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "bold"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "adblock",
  "block2",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "bold-card"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "cosmic-text",
@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "bold-keeper"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "ed25519-dalek",
  "libc",
