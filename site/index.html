@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Bold Browser: a light browser for you and your agents</title>
+<meta name="description" content="A light browser on Chromium. The tabs you leave go to sleep, ads are blocked, and an AI agent gets pages as Markdown. Free and open source.">
+<meta property="og:title" content="The Bold Browser">
+<meta property="og:description" content="A light browser on Chromium, for you and your AI agents.">
+<meta property="og:image" content="https://boldbrowser.net/img/share.png">
+<meta property="og:url" content="https://boldbrowser.net/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#d2fd17">
+<link rel="icon" href="img/icon.png">
+<link rel="apple-touch-icon" href="img/icon-512.png">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+
+<header class="hero">
+  <nav>
+    <a class="name" href="#top"><img src="img/icon.png" width="36" height="36" alt="">The Bold Browser</a>
+    <span><a href="#agents">For agents</a><a href="#privacy">Privacy</a><a href="https://github.com/olivetty/bold-browser">GitHub</a></span>
+  </nav>
+  <div class="wrap" id="top">
+    <h1>A light browser for you and your agents</h1>
+    <div class="lead">
+      <p>Built on Chromium. The tabs you leave go to sleep, ads are blocked, and an AI agent gets pages as plain Markdown.</p>
+      <p><a class="button" href="#download">Download for Mac</a> <small>Free and open source.<br>Linux comes next.</small></p>
+    </div>
+  </div>
+  <img class="window" src="img/window.webp" width="2000" height="1433" alt="Bold with four tabs open. The letters t, r, a are typed in the address field, and the first row offers to switch to the open tab Trains to the sea.">
+</header>
+
+<main>
+<section class="dark" id="sleep">
+  <div class="wrap">
+    <h2>Only the tab in front runs</h2>
+    <p class="say">Leave a tab and it goes to sleep at once. Come back and it is where you left it. A tab that plays sound, or holds text you have not sent, stays awake. Try it:</p>
+    <div class="tabs" role="group" aria-label="Tabs to try">
+      <button aria-pressed="true">Recipes</button><button aria-pressed="false">Trains to the sea</button><button aria-pressed="false" data-plays>Rain on a tin roof</button><button aria-pressed="false">Letters</button><button aria-pressed="false">Maps</button>
+    </div>
+    <p class="count" role="status">2 awake, 3 asleep</p>
+
+    <figure class="bars">
+      <figcaption>Memory on YouTube’s home page, after a minute</figcaption>
+      <dl>
+        <div class="ours"><dt>Bold</dt><dd class="of352">352 MB</dd></div>
+        <div><dt>Chrome</dt><dd class="of414">414 MB</dd></div>
+        <div><dt>Brave</dt><dd class="of432">432 MB</dd></div>
+      </dl>
+      <p class="fine">One run on one Linux computer, December 2026, with empty profiles. <a href="https://github.com/olivetty/bold-browser/blob/mac/docs/JOURNAL.md">How it was measured</a></p>
+    </figure>
+  </div>
+</section>
+
+<section class="light" id="agents">
+  <div class="wrap">
+    <h2>What you see, and what your agent reads</h2>
+    <p class="say">An agent has no use for menus, footers and scripts. Bold gives it the words and the links, most often without running a browser at all.</p>
+    <div class="pair">
+      <div class="page" aria-label="A page as a person sees it">
+        <div class="menu"><b>The Kitchen Drawer</b><span>Recipes</span><span>Tools</span><span>Shop</span></div>
+        <div class="words"><h3>How to sharpen a kitchen knife</h3><p>A sharp knife is the safer one: it goes where you point it, and you do not have to push. All you need is a wet stone and ten quiet minutes.</p><h4>Find the angle</h4><p>Most kitchen knives want about fifteen degrees on each side. Two stacked coins under the spine come close, and <u>a paper wedge</u> does it better.</p></div>
+        <div class="menu foot"><span>About</span><span>Terms</span><span>Cookies</span></div>
+      </div>
+      <pre class="read" tabindex="0" aria-label="The same page as an agent reads it"><i># How to sharpen a kitchen knife</i>
+
+A sharp knife is the safer one: it goes where you point it, and you do not have to push. All you need is a wet stone and ten quiet minutes.
+
+<i>## Find the angle</i>
+
+Most kitchen knives want about fifteen degrees on each side. Two stacked coins under the spine come close, and <i>[a paper wedge][L2]</i> does it better.</pre>
+    </div>
+    <p class="fine">From a page of ours, shortened here. The whole of it is about 189 tokens.</p>
+
+    <div class="two">
+      <div>
+        <h3>It can use a page too</h3>
+        <p>When reading is not enough, the agent clicks, types and scrolls as a person would, and you watch it work in the tab.</p>
+      </div>
+      <div>
+        <h3>You stay in charge</h3>
+        <p>An agent has cookies of its own, apart from yours. It gets one of your tabs only after you press the robot button on it, and only until you press it again.</p>
+      </div>
+    </div>
+    <h3>Add it to Claude Code</h3>
+    <div class="command"><code>claude mcp add bold -- "/Applications/The Bold Browser.app/Contents/MacOS/bold" --mcp</code><button data-copy>Copy</button></div>
+    <p class="fine">Bold speaks MCP, so other agents that do can use it as well.</p>
+  </div>
+</section>
+
+<section class="dark plays">
+  <div class="wrap">
+    <div>
+      <h2>Close the window. It plays on.</h2>
+      <p class="say">Leave a page that plays, for another tab, another program or none, and a small card takes its place in the corner of the screen. A song shows its picture; a video keeps moving.</p>
+    </div>
+    <img src="img/card.webp" width="700" height="308" loading="lazy" alt="The card in the corner: the picture of a song, its name, the time, and buttons to go back, pause, go forward and change the volume.">
+  </div>
+</section>
+
+<section class="light" id="privacy">
+  <div class="wrap">
+    <h2>No account, no statistics</h2>
+    <p class="say">Your history is a file on your computer. By itself, Bold contacts only these:</p>
+    <ul class="list">
+      <li><b>EasyList and uBlock Origin</b> once a day, for what to block</li>
+      <li><b>Google’s servers for Chromium’s updates</b> for the lists of revoked certificates</li>
+      <li><b>The same servers</b> once, for a spelling dictionary</li>
+      <li><b>GitHub</b> a few times a day, for a new version of Bold, which must carry our signature</li>
+    </ul>
+    <h2 class="next">What it does not do yet</h2>
+    <p class="say">Bold is young. Before you download it, know that it has:</p>
+    <ul class="list">
+      <li><b>No saved passwords,</b> bookmarks or sync</li>
+      <li><b>No extensions.</b> Ads are blocked without one</li>
+      <li><b>No Netflix or Spotify,</b> which need a licensed part that Bold has not</li>
+      <li><b>No warning of dangerous sites,</b> as Chrome has</li>
+      <li><b>No H.264 video on a Mac,</b> which some sites and live streams need</li>
+    </ul>
+  </div>
+</section>
+
+<section class="lime" id="download">
+  <div class="wrap">
+    <h2>Download</h2>
+    <div class="two">
+      <div>
+        <h3>Mac</h3>
+        <p><a class="button" href="https://github.com/olivetty/bold-browser/releases/download/mac-aarch64/The.Bold.Browser.zip">Download for Mac</a></p>
+        <p>For Macs with Apple silicon, 171 MB. Tried on macOS 26.</p>
+        <p>Apple does not know us yet, so macOS stops the first start:</p>
+        <ol>
+          <li>Open the zip and move The Bold Browser to Applications.</li>
+          <li>Open it once. macOS says that it could not check it.</li>
+          <li>Go to System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
+          <li>macOS asks for your Mac’s password, for the key that keeps your cookies. It asks again after an update.</li>
+        </ol>
+        <p>After that Bold brings its own updates, and goes back to the version before if a new one fails.</p>
+      </div>
+      <div>
+        <h3>Linux</h3>
+        <p>Bold began on Linux, under the name lector. The package with the new name is not ready yet. Until then you can <a href="https://github.com/olivetty/bold-browser/tree/mac#build-it-yourself">build it yourself</a>.</p>
+        <h3>Source</h3>
+        <p>All of it is <a href="https://github.com/olivetty/bold-browser/tree/mac">on GitHub</a>, under the GNU AGPL 3.0.</p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="dark"><div class="wrap">
+  <p>The Bold Browser stands on Chromium and CEF, and blocks ads with Brave’s engine. It is not made by Google or Brave.</p>
+  <p>This page loads nothing from anyone else, and counts nobody.</p>
+</div></footer>
+<script src="page.js"></script>
+</html>

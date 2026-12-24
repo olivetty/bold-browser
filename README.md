@@ -1,60 +1,155 @@
-<div align="center">
-
-<img src="data/icon/bold-256.png" width="128" alt="Bold's icon">
+<a href="https://boldbrowser.net"><img src="docs/img/hero.webp" alt="The Bold Browser: a light browser for you and your agents. Below, its window: a few letters typed in the address field offer to switch to an open tab."></a>
 
 # The Bold Browser
 
-**A light browser on Chromium, for you and your AI agents.**
+Built on Chromium. The tabs you leave go to sleep, ads are blocked, and an AI agent gets pages as plain Markdown. Free and open source.
 
-Tabs that sleep. No ads. No statistics, no account.<br>
-And for agents, the web as Markdown.
+<a href="https://github.com/olivetty/bold-browser/releases/download/mac-aarch64/The.Bold.Browser.zip"><img src="docs/img/download.webp" height="52" alt="Download for Mac"></a>
 
-[Install](#install) · [For agents](#for-agents) · [Privacy](#privacy) · [Keys](#keys) · [Limits](#limits) · [How it is built](docs/ARCHITECTURE.md)
+For Macs with Apple silicon: [the first start needs a few steps](#install). Linux comes next.
 
-</div>
+**[boldbrowser.net](https://boldbrowser.net)** · [For agents](#what-you-see-and-what-your-agent-reads) · [Privacy](#no-account-no-statistics) · [Limits](#what-it-does-not-do-yet) · [Install](#install) · [Keys](#keys) · [How it is built](docs/ARCHITECTURE.md)
 
----
+## Only the tab in front runs
 
-## Why
-
-- **Light.** Only the tab in front runs. A tab you leave goes to sleep at once, and comes back where it was; one that
-  plays sound, or holds text you have not sent, stays awake.
-- **Plays on.** Close or minimize the window while something plays, go to another tab or another program: it plays on, in a
-  small card in the corner, with the video in it, and an icon with a menu in the top bar.
-- **Finds it again.** Type a few letters: the tab that is open, the page you were on last week, a command. What you choose, it
-  learns. All of it stays on your computer.
-- **Quiet.** Ads and trackers are blocked, YouTube's video ads too. The browser itself sends no statistics and has no account.
-- **Fast.** With our own build of Chromium, as fast as Chrome.
-- **Made for agents too.** An agent gets a page as Markdown, in few tokens, and most often without running a browser at
-  all. When a page needs one, the agent clicks and types in it as a person would, and you see what it does.
-
-## In numbers
-
-Measured on one Linux computer, in December 2026, with empty profiles. The [journal](docs/JOURNAL.md) says how.
+Leave a tab and it goes to sleep at once. Come back and it is where you left it. A tab that plays sound, or holds text you have not
+sent, stays awake.
 
 | | Bold | Chrome 159 | Brave |
 |---|---|---|---|
-| Speedometer 3.1, higher is better (three runs) | **43.6 – 45.1** | 44.5 – 45.3 | – |
 | Memory on YouTube's home page, after a minute (one run) | **352 MB** | 414 MB | 432 MB |
+| Speedometer 3.1, higher is better (three runs) | **43.6 – 45.1** | 44.5 – 45.3 | – |
 
-Of 15 well-known sites, an agent read 11 without a browser, in about a second or less each.
+Measured on one Linux computer, in December 2026, with empty profiles and our own build of Chromium. The [journal](docs/JOURNAL.md) says how.
+
+## What you see, and what your agent reads
+
+<img src="docs/img/agents.webp" alt="The same page twice. On the left as a person sees it, with its menu and footer; on the right as an agent reads it, only the text, as Markdown.">
+
+An agent has no use for menus, footers and scripts. Bold gives it the words and the links, most often without running a browser at
+all: of 15 well-known sites, 11 were read so, in about a second or less each. When reading is not enough, the agent clicks and types as a person would,
+and you watch it work in the tab.
+
+Bold speaks [MCP](https://modelcontextprotocol.io). In Claude Code, on a Mac:
+
+```bash
+claude mcp add bold -- "/Applications/The Bold Browser.app/Contents/MacOS/bold" --mcp
+```
+
+On Linux the program is `bold`: `claude mcp add bold -- bold --mcp`.
+
+| Tool | What it does |
+|---|---|
+| `read` | Opens an address, or reads the open page. A long page comes as its contents and its beginning; then by section. |
+| `find` | The passages of a page that mention some words. |
+| `act` | Clicks, types, chooses, presses, scrolls, goes back; answers with what changed. |
+| `tabs` | Lists and closes tabs. |
+| `screenshot` | A picture of the page. |
+
+**You stay in charge.** An agent has cookies of its own, apart from yours. It can use a tab of yours only after you press the
+robot button on that tab, and until you press it again, close the tab or go to another site. The tab shows that an agent
+works in it, and the address bar says what it did. It cannot open addresses on your computer or your network, unless it was
+started with `--allow-private`.
+
+To see a page as an agent does, press **Agent** in the window, or run `bold --read ADDRESS`.
+
+## Close the window. It plays on.
+
+<img src="site/img/card.webp" width="420" align="right" alt="The card in the corner: the picture of a song, its name, the time, and buttons to go back, pause, go forward and change the volume.">
+
+Leave a page that plays, for another tab, another program or none, and a small card takes its place in the corner of the screen. A song
+shows its picture; a video keeps moving. It is there on any site, and always in the same place.
+
+<br clear="both">
+
+<details>
+<summary><b>The card's buttons, and when Bold ends</b></summary>
+
+| | |
+|---|---|
+| Small square | only a small square with the picture, when you just listen. A click on it brings the card back |
+| Screen | the video larger, in the card, and small again |
+| Back, play, forward | the song before and after, or ten seconds where a site has none |
+| Speaker | silence, and sound again; with the mouse over it, the bar is the volume. The wheel anywhere over the card does the same |
+| Arrows, or the picture | back to the page that plays |
+| Cross, under the mouse | stop |
+
+On Linux an icon in the top bar has a menu: what plays, pause, the next one, close. On GNOME it needs the extension for such icons,
+which Ubuntu has. On a Mac the icon in the menu bar for what plays is the system's own.
+
+With the window closed, Bold ends when you close the card, or after five minutes of silence. `Ctrl` + `Q` and `bold --close` end it whatever
+plays, and so does closing the window once you turn off *Keep playing when I leave*, with a right click on the toolbar.
+
+Tried on GNOME 50, with nothing to install or to turn on. The card needs X11 or XWayland there, which nearly every desktop has. On a Mac it needs nothing.
+
+</details>
+
+## One field for everything
+
+`Ctrl` + `T` or `Ctrl` + `L`, and type; on a Mac, `Cmd`. `Enter` does what the first row says.
+
+| | |
+|---|---|
+| Nothing typed | your last tabs, then the sites you use most. `Ctrl` + `T`, `Enter` goes back to the tab before |
+| Part of a name or an address | open tabs, to switch to instead of opening twice, and pages from your history. With or without accents |
+| The same letters, the same choice, twice | from then on `Enter` alone goes there |
+| `youtube`, `Tab`, words | searches in that site; so do Wikipedia, GitHub, Reddit, Maps, eMAG, OLX and others |
+| A command: `history`, `print`, `zoom`… | does it |
+
+Arrows move, `Alt` + `Enter` opens in a new tab, `Ctrl` + `Enter` behind, `Shift` + `Delete` forgets the row.
+
+`Ctrl` + `H` opens the history, `Cmd` + `Y` on a Mac: by days, with search. Forget a page, a site, what you found, the last hour or everything, or
+turn it off. It is kept for a year.
+
+## No account, no statistics
+
+By itself, Bold contacts only:
+
+- EasyList and uBlock Origin, once a day, for the lists of what to block;
+- Google's servers for Chromium's updates, which bring the lists of revoked certificates;
+- the same servers, once, for a spelling dictionary;
+- GitHub, a few times a day, for a new version of Bold. It is taken only if it is signed with our key.
+
+There is no Google account in the browser. Reports that sites ask browsers for, word of your clicks
+(`<a ping>`) and the shapes of the forms you meet, which Chromium sends to Google, are turned off. `tests/quiet.py` watches
+the traffic, to keep it so.
+
+The history is a file in your profile that only you can read, and goes nowhere. What you type leaves only when you press `Enter`, unless you
+turn on *Search suggestions* (type that in the address field): then Google gets the words as you type them, without your cookies, and
+never what looks like an address, an e-mail or a number.
+
+## What it does not do yet
+
+- **No saved passwords,** bookmarks or sync.
+- **No extensions.** Ads are blocked without one, YouTube's video ads too.
+- **No Netflix or Spotify,** which need Widevine, a licensed part that Bold has not.
+- **No warning of dangerous sites:** Google's service for that needs a key that Bold has not.
+- **No H.264 video on a Mac,** which some sites and live streams need.
 
 ## Install
 
-Bold runs on Linux: Ubuntu 22.04 and newer, and what is made from it, on 64-bit Intel and AMD computers.
+### Mac
 
-1. Download `bold.deb` from [the latest release](https://github.com/olivetty/bold-browser/releases/latest).
-2. Open it, or run `sudo apt install ./bold.deb`.
+For Macs with Apple silicon, 171 MB. Tried on macOS 26. Apple does not know us yet, so macOS stops the first start:
 
-That is once. After that Bold updates itself: it downloads a new version while you work, only the files that have changed,
-and a green **Update** button starts it, with your tabs as they were. If you do not press it, the next start does. A new version
+1. [Download it](https://github.com/olivetty/bold-browser/releases/download/mac-aarch64/The.Bold.Browser.zip), open the zip and move The Bold Browser to Applications.
+2. Open it once. macOS says that it could not check it.
+3. Go to System Settings, Privacy & Security, and choose Open Anyway.
+4. macOS asks for your Mac's password, for the key that keeps your cookies. It asks again after an update.
+
+### Linux
+
+Bold began on Linux, under the name lector, for Ubuntu 22.04 and newer on 64-bit Intel and AMD computers. The package with the new name is not ready yet: until then,
+build it yourself, as below.
+
+The package will take lector's place, and its first start brings your tabs, history and sign-ins along. To remove it: `sudo apt remove bold-browser`, and the folder
+`~/.local/lib/bold`, where updates come. Your profile is in `~/.local/share/bold`.
+
+### Updates
+
+Bold updates itself: it downloads a new version while you work, only the files that have changed,
+and a lime **Update** button starts it, with your tabs as they were. If you do not press it, the next start does. A new version
 that fails to start is given up at once, and the one before it opens in its place.
-
-To remove it: `sudo apt remove bold-browser`, and the folder `~/.local/lib/bold`, where updates come. Your profile is in
-`~/.local/share/bold`.
-
-Its name was lector until December 2026. An installed lector does not become Bold by itself: install this package, which takes its
-place, and the first start brings your tabs, history and sign-ins along.
 
 ### Build it yourself
 
@@ -86,87 +181,6 @@ CEF_PATH=~/chromium/cef tools/install.sh
 The package has the second one. H.264 and AAC are patented: before you give a build of your own to others, look at what
 their licences ask.
 
-## One field for everything
-
-`Ctrl` + `T` or `Ctrl` + `L`, and type. `Enter` does what the first row says.
-
-| | |
-|---|---|
-| Nothing typed | your last tabs, then the sites you use most. `Ctrl` + `T`, `Enter` goes back to the tab before |
-| Part of a name or an address | open tabs, to switch to instead of opening twice, and pages from your history. With or without accents |
-| The same letters, the same choice, twice | from then on `Enter` alone goes there |
-| `youtube`, `Tab`, words | searches in that site; so do Wikipedia, GitHub, Reddit, Maps, eMAG, OLX and others |
-| A command: `history`, `print`, `zoom`… | does it |
-
-Arrows move, `Alt` + `Enter` opens in a new tab, `Ctrl` + `Enter` behind, `Shift` + `Delete` forgets the row.
-
-`Ctrl` + `H` opens the history: by days, with search. Forget a page, a site, what you found, the last hour or everything, or
-turn it off. It is kept for a year.
-
-## What plays, in the corner
-
-Leave a page that plays aloud, for another tab, another program, or by minimizing or closing the window, and a card comes in
-the corner of the screen: the video, small and playing, or the picture of the song; the title, the time, and the buttons. It is there on
-any site, and always in the same place.
-
-| | |
-|---|---|
-| Small square | only a small square with the picture, when you just listen. A click on it brings the card back |
-| Screen | the video larger, in the card, and small again |
-| Back, play, forward | the song before and after, or ten seconds where a site has none |
-| Speaker | silence, and sound again; with the mouse over it, the bar is the volume. The wheel anywhere over the card does the same |
-| Arrows, or the picture | back to the page that plays |
-| Cross, under the mouse | stop |
-
-The icon in the top bar has a menu: what plays, pause, the next one, close. On GNOME it needs the extension for such icons,
-which Ubuntu has.
-
-With the window closed, Bold ends when you close the card, or after five minutes of silence. `Ctrl` + `Q` and `bold --close` end it whatever
-plays, and so does closing the window once you turn off *Keep playing when I leave*, with a right click on the toolbar.
-
-Tried on GNOME 50, with nothing to install or to turn on. The card needs X11 or XWayland, which nearly every desktop has. On a Mac it needs nothing; the icon in the
-menu bar for what plays is the system's own there.
-
-## For agents
-
-Bold speaks [MCP](https://modelcontextprotocol.io). In Claude Code:
-
-```bash
-claude mcp add bold -- bold --mcp
-```
-
-| Tool | What it does |
-|---|---|
-| `read` | Opens an address, or reads the open page. A long page comes as its contents and its beginning; then by section. |
-| `find` | The passages of a page that mention some words. |
-| `act` | Clicks, types, chooses, presses, scrolls, goes back; answers with what changed. |
-| `tabs` | Lists and closes tabs. |
-| `screenshot` | A picture of the page. |
-
-**You stay in charge.** An agent has cookies of its own, apart from yours. It can use a tab of yours only after you press the
-robot button on that tab, and until you press it again, close the tab or go to another site. The tab shows that an agent
-works in it, and the address bar says what it did. It cannot open addresses on your computer or your network, unless it was
-started with `--allow-private`.
-
-To see a page as an agent does, press **Agent** in the window, or run `bold --read ADDRESS`.
-
-## Privacy
-
-By itself, Bold contacts only:
-
-- EasyList and uBlock Origin, once a day, for the lists of what to block;
-- Google's servers for Chromium's updates, which bring the lists of revoked certificates;
-- the same servers, once, for a spelling dictionary;
-- GitHub, a few times a day, for a new version of Bold. It is taken only if it is signed with our key.
-
-There is no Google account in the browser, and no usage statistics. Reports that sites ask browsers for, word of your clicks
-(`<a ping>`) and the shapes of the forms you meet, which Chromium sends to Google, are turned off. `tests/quiet.py` watches
-the traffic, to keep it so.
-
-The history is a file in your profile that only you can read, and goes nowhere. What you type leaves only when you press `Enter`, unless you
-turn on *Search suggestions* (type that in the address field): then Google gets the words as you type them, without your cookies, and
-never what looks like an address, an e-mail or a number.
-
 ## Keys
 
 | | |
@@ -178,13 +192,6 @@ never what looks like an address, an e-mail or a number.
 | **Bold's own** | `Ctrl` + `U` the page as an agent reads it, `F12` memory, processor, tabs awake, load time, what was blocked |
 
 On a Mac the keys are with `Cmd`, and its menu lists them: `Cmd` + `[` `]` back and forward, `Cmd` + `Y` the history.
-
-## Limits
-
-- No Widevine: Netflix and Spotify do not play.
-- No extensions, no sync, no saved passwords or bookmarks yet.
-- No warning of dangerous sites: Google's service for that needs a key that Bold has not.
-- Linux only, for now. A Mac version is begun: it opens pages, with a menu and the keys of a Mac and the card, and links from other programs; it has no updates and no H.264 yet.
 
 ## More
 
