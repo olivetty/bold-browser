@@ -68,6 +68,7 @@ tools/install.sh
 
 It builds Bold, downloads Chromium ([CEF](https://github.com/chromiumembedded/cef)), and installs both for your user, with an icon. On
 Ubuntu it asks for your password once, for the permission that Chromium's sandbox needs. On a Mac it puts Bold in Applications, for this Mac only.
+Run it again after a change: a Bold that is open shows **Update**.
 
 ### Two Chromiums
 

@@ -1,10 +1,10 @@
 #!/bin/bash
 # Builds Bold and makes dist/The Bold Browser.app, on a Mac: CEF_PATH=~/cef-build tools/mac.sh
-# It is signed for this computer only. To give it to others it needs a signature that Apple knows.
+# BOLD_VERSION is another version than that of Cargo.toml, as tools/install.sh gives. It is signed for this computer only. To give it to others it needs a signature that Apple knows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo build --release --package bold --package bold-card
+cargo build --release --package bold --package bold-card --package bold-keeper
 built="${CARGO_TARGET_DIR:-target}/release"
 framework="Chromium Embedded Framework.framework"
 # Chromium: where CEF_PATH says, or where the build has just downloaded it.
@@ -24,6 +24,9 @@ make() {
 }
 
 make "$new" bold "$id"
+cp -c "$built/bold-start" "$new/Contents/MacOS/"
+# What its updates go by.
+plutil -insert BoldVersion -string "${BOLD_VERSION:-$version}" "$new/Contents/Info.plist"
 # In the menu bar, and in the Dock.
 plutil -replace CFBundleName -string "Bold" "$new/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "The Bold Browser" "$new/Contents/Info.plist"
@@ -53,7 +56,7 @@ iconutil -c icns "$icons" -o "$new/Contents/Resources/bold.icns"
 rm -r "$(dirname "$icons")"
 
 # From the inside out: a signature covers what is in it.
-codesign --force --sign - "$new/Contents/Frameworks/$framework"/Libraries/*.dylib "$new/Contents/Frameworks/$framework" "$new"/Contents/Frameworks/*.app "$new" 2>&1 | grep -v 'replacing existing signature' || true
+codesign --force --sign - "$new/Contents/Frameworks/$framework"/Libraries/*.dylib "$new/Contents/Frameworks/$framework" "$new"/Contents/Frameworks/*.app "$new/Contents/MacOS/bold-start" "$new" 2>&1 | grep -v 'replacing existing signature' || true
 codesign --verify --deep --strict "$new"
 rm -rf "$app"
 mv "$new" "$app"

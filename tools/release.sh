@@ -3,8 +3,28 @@
 #   CEF_PATH=FOLDER tools/release.sh    leaves them in dist/vVERSION, for tools/publish.sh
 # It builds in Ubuntu 22.04, in docker, so that it runs there and on all that is newer. The key that signs is in
 # ~/.config/lector-release/key: whoever loses it can send no more updates, and whoever has it can send them for us.
+# On a Mac it makes the application, zipped, and its files, for Macs with the same kind of processor. They have a key of their own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+if [ "$(uname)" = Darwin ]; then
+    key="${BOLD_RELEASE_KEY:-$HOME/.config/bold-release/key-mac}"
+    [ -f "$key" ] || { echo "release: no key in $key" >&2; exit 1; }
+    version="${BOLD_VERSION:-$(sed -n '/^\[workspace.package\]/,/^$/s/^version = "\(.*\)"/\1/p' Cargo.toml)}"
+    out="${BOLD_DIST:-$PWD/dist}/v$version-mac"
+    [ ! -e "$out" ] || { echo "release: $out is there already" >&2; exit 1; }
+    BOLD_VERSION="$version" tools/mac.sh
+    tree="$out.new/tree"
+    rm -rf "$out.new"
+    mkdir -p "$tree"
+    mv "dist/The Bold Browser.app" "$tree/"
+    "${CARGO_TARGET_DIR:-target}/release/bold-seal" --release "$tree" "$version" "$key" "$out.new"
+    ditto -c -k --keepParent "$tree/The Bold Browser.app" "$out.new/The.Bold.Browser.zip"
+    rm -r "$tree"
+    mv "$out.new" "$out"
+    echo "Ready: $out. To publish it: tools/publish.sh $version"
+    exit
+fi
 
 cef=$(realpath "${CEF_PATH:?made by tools/chromium.sh: the ready-made one has no H.264 and AAC}")
 key="${BOLD_RELEASE_KEY:-$HOME/.config/lector-release/key}"

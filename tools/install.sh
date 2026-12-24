@@ -4,15 +4,29 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# On a Mac it is one application, moved among the others: tools/install.sh [FOLDER]
+# On a Mac the versions are apart too, and the application is a copy of one. If Bold runs, it shows Update in a moment.
 if [ "$(uname)" = Darwin ]; then
-    app="${1:-/Applications}/The Bold Browser.app"
-    # Chromium starts more of its processes from there for as long as it runs: they must stay of one version.
-    ! pgrep -qf "^$app/Contents/MacOS/bold" || { echo "install: Bold runs. Quit it with Cmd + Q, then try again." >&2; exit 1; }
-    tools/mac.sh
-    rm -rf "$app"
-    mv "dist/The Bold Browser.app" "$app"
-    echo "Installed: $app. At its first start macOS asks for your password, for the key that keeps your cookies."
+    app="/Applications/The Bold Browser.app"
+    own="$HOME/Library/Application Support/bold/app"
+    version=$(sed -n '/^\[workspace.package\]/,/^$/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+    # After all that are here, or were: one that was bad is known by its number.
+    last=$({ ls "$own/versions" "$own/state" 2>/dev/null; plutil -extract BoldVersion raw "$app/Contents/Info.plist" 2>/dev/null || true; } | sed -n "s/^.*$version+\([0-9]*\)$/\1/p" | sort -n | tail -1)
+    version="$version+$((${last:-0} + 1))"
+    BOLD_VERSION="$version" tools/mac.sh
+    new="$own/versions/.$version"
+    rm -rf "$new"
+    mkdir -p "$new"
+    mv "dist/The Bold Browser.app" "$new/"
+    built="${CARGO_TARGET_DIR:-target}/release"
+    "$built/bold-seal" --list "$new" "$version"
+    mv "$new" "$own/versions/$version"
+    if [ -x "$app/Contents/MacOS/bold-start" ] && "$app/Contents/MacOS/bold" --look 2> /dev/null; then
+        echo "Bold $version is here: press Update in its window, or it starts the next time you open Bold."
+    else
+        "$built/bold-start" --put "$app"
+        echo "Installed: $app, $version."
+    fi
+    echo "At its first start macOS asks for your password, for the key that keeps your cookies."
     exit
 fi
 

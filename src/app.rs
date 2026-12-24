@@ -2,6 +2,8 @@
 
 use std::env;
 use std::fs::File;
+#[cfg(target_os = "macos")]
+use std::os::unix::process::CommandExt;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -11,6 +13,8 @@ use cef::*;
 
 use crate::fetch::Who;
 use crate::glue::{ask, lent, string, text};
+#[cfg(target_os = "macos")]
+use crate::update;
 use crate::{agent, mcp, memory, paths, quiet, shields, window};
 
 static AGENT: OnceLock<RequestContext> = OnceLock::new();
@@ -140,7 +144,9 @@ fn only(told: impl Fn() -> bool) -> Result<Option<File>, String> {
 pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
     let args = args::Args::new();
     #[cfg(target_os = "macos")]
-    let _chromium = crate::mac::load(&args, matches!(start, Start::Window(_)))?;
+    let (window, program) = (matches!(start, Start::Window(_)), update::mac::program());
+    #[cfg(target_os = "macos")]
+    let _chromium = crate::mac::load(&args, window)?;
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let mut app = Bold::new(start);
     let code = execute_process(Some(args.as_main_args()), Some(&mut app), std::ptr::null_mut());
@@ -152,6 +158,13 @@ pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
         return Err("Ubuntu does not let Bold build its sandbox: install it again, which asks for that permission".into());
     }
     let Some(_lock) = only(told)? else { return Ok(()) };
+    #[cfg(target_os = "macos")]
+    if update::mac::program() != program {
+        // While it waited, a new version took its place, and this one's Chromium is gone.
+        return Err(std::process::Command::new(env::current_exe().map_err(|e| e.to_string())?).args(env::args_os().skip(1)).exec().to_string());
+    }
+    #[cfg(target_os = "macos")]
+    if window && !update::mac::watched() { return Ok(()) }
     let profile = paths::profile();
     let settings = Settings {
         root_cache_path: string(&profile.to_string_lossy()),
@@ -169,6 +182,8 @@ pub fn run(start: Start, told: impl Fn() -> bool) -> Result<(), String> {
     run_message_loop();
     let _ = std::fs::remove_file(paths::socket());
     shutdown();
+    #[cfg(target_os = "macos")]
+    update::mac::end();
     Ok(())
 }
 

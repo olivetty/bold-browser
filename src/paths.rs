@@ -45,6 +45,12 @@ pub fn session() -> PathBuf {
     folder(STATE).join("session.json")
 }
 
+/// The versions of Bold, and what is known of each. On Linux `bold-start` knows where.
+#[cfg(target_os = "macos")]
+pub fn versions() -> PathBuf {
+    env::var_os("BOLD_APP").map(PathBuf::from).unwrap_or_else(|| folder(DATA).join("app"))
+}
+
 /// The pages the person was at.
 pub fn history() -> PathBuf {
     folder(DATA).join("history")

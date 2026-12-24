@@ -3,6 +3,13 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+/// What is started, in the folder of a version. On a Mac that holds the application, whole.
+pub const PROGRAM: &str = if cfg!(target_os = "macos") { "The Bold Browser.app/Contents/MacOS/bold" } else { "bold" };
+#[cfg(target_os = "macos")]
+pub const APP: &str = "The Bold Browser.app";
+/// Neither seen to work nor to fail, this many times: it hangs.
+const TRIES: u64 = 3;
+
 /// `0.3.1`, or `0.3.1+2` for the second one built on this computer after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version([u32; 4]);
@@ -45,7 +52,7 @@ pub struct Versions {
 
 impl Versions {
     pub fn here() -> Versions {
-        let own = env::var_os("BOLD_APP").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/lib/bold"));
+        let own = env::var_os("BOLD_APP").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(if cfg!(target_os = "macos") { "Library/Application Support/bold/app" } else { ".local/lib/bold" }));
         // Each version brings its own way to update: that one is told where the package's is.
         let start = env::var_os("BOLD_START").map(PathBuf::from).filter(|p| p.is_file()).or_else(|| env::current_exe().ok());
         let base = start.and_then(|p| p.parent().map(Path::to_path_buf)).filter(|b| *b != own);
@@ -61,7 +68,7 @@ impl Versions {
         let mut all: Vec<(Version, PathBuf)> = [Some(&self.own), self.base.as_ref()].into_iter().flatten()
             .filter_map(|r| fs::read_dir(r.join("versions")).ok()).flatten().flatten()
             .filter_map(|e| Some((Version::read(e.file_name().to_str()?)?, e.path())))
-            .filter(|(_, path)| path.join("manifest.json").is_file() && path.join("bold").is_file())
+            .filter(|(_, path)| path.join("manifest.json").is_file() && path.join(PROGRAM).is_file())
             .collect();
         all.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
         all.dedup_by_key(|(version, _)| *version);
@@ -77,7 +84,21 @@ impl Versions {
         self.mark(version, mark).exists()
     }
 
-    /// The versions that run now: their files are still needed.
+    pub fn set(&self, version: Version, mark: Mark, what: &str) -> Result<(), String> {
+        let path = self.mark(version, mark);
+        fs::create_dir_all(self.own.join("state")).and_then(|()| fs::write(&path, what)).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn tries(&self, version: Version) -> u64 {
+        fs::metadata(self.mark(version, Mark::Tried)).map_or(0, |m| m.len())
+    }
+
+    /// Not to be started, while there is another.
+    pub fn hopeless(&self, version: Version) -> bool {
+        self.is(version, Mark::Bad) || (!self.is(version, Mark::Good) && self.tries(version) >= TRIES)
+    }
+
+    /// The versions that run now: their files are still needed. On a Mac it is a copy that runs.
     pub fn running(&self) -> Vec<PathBuf> {
         let exes = fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|p| fs::read_link(p.path().join("exe")).ok());
         exes.filter_map(|exe| exe.parent().map(Path::to_path_buf)).filter(|folder| folder.starts_with(self.folder())).collect()

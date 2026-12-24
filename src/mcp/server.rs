@@ -64,6 +64,7 @@ fn serve(stream: UnixStream) {
                 drop(connected);
             });
         }
+        Some("look") => crate::update::look(),
         Some("close") => on_ui(move || {
             window::quit();
             drop(connected);

@@ -34,6 +34,7 @@ bold --close                close the window, and what plays without it
 bold --mcp                  serve an agent over MCP, on standard input and output
         --allow-private     and let it open addresses on this computer and its network
 bold --read ADDRESS         print a page as Markdown
+bold --look                 look for a new version now, and not in some hours
 bold --version
 
 BOLD_HOME=FOLDER keeps everything in FOLDER; BOLD_SHIELDS=off blocks no ads.
@@ -64,6 +65,8 @@ fn main() -> ExitCode {
     } else if has("--close") {
         mcp::say(&json!({ "hello": "close" }));
         Ok(())
+    } else if has("--look") {
+        mcp::say(&json!({ "hello": "look" })).map(drop).ok_or("no Bold runs".into())
     } else if has("--mcp") {
         mcp::pipe(&json!({ "hello": "mcp", "allow_private": has("--allow-private") }))
     } else if has("--read") {

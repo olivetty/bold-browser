@@ -12,16 +12,13 @@ use crate::versions::{Mark, Version, Versions};
 
 /// An older version that runs for this long in place of a newer one shows that the newer one was the trouble.
 const LIVES: Duration = Duration::from_secs(8);
-/// Neither seen to work nor to fail, this many times: it hangs.
-const TRIES: u64 = 3;
 
 /// What needs no window: an agent's pipe, a page to read. They get a version that works, and prove nothing.
-const PLAIN: [&str; 7] = ["--mcp", "--read", "--close", "--version", "--help", "-h", "--background"];
+const PLAIN: [&str; 8] = ["--mcp", "--read", "--close", "--look", "--version", "--help", "-h", "--background"];
 
 pub fn start(versions: &Versions, args: Vec<OsString>) -> Result<i32, String> {
     let all = versions.all();
-    let hopeless = |v: Version| versions.is(v, Mark::Bad) || (!versions.is(v, Mark::Good) && tries(versions, v) >= TRIES);
-    let mut order: Vec<&(Version, PathBuf)> = all.iter().filter(|(v, _)| !hopeless(*v)).collect();
+    let mut order: Vec<&(Version, PathBuf)> = all.iter().filter(|(v, _)| !versions.hopeless(*v)).collect();
     // Better one that failed once than none.
     if order.is_empty() { order = all.iter().collect() }
     let plain = args.iter().any(|a| a.to_str().is_some_and(|a| PLAIN.contains(&a) || a.starts_with("--type=")));
@@ -38,8 +35,7 @@ pub fn start(versions: &Versions, args: Vec<OsString>) -> Result<i32, String> {
         }
         let mut bold = command(folder, &args);
         if !known {
-            let _ = fs::create_dir_all(versions.own.join("state"));
-            let _ = fs::write(versions.mark(*version, Mark::Tried), vec![b'.'; tries(versions, *version) as usize + 1]);
+            let _ = versions.set(*version, Mark::Tried, &".".repeat(versions.tries(*version) as usize + 1));
             bold.env("BOLD_GOOD", versions.mark(*version, Mark::Good));
         }
         let mut child = match bold.spawn() {
@@ -66,10 +62,6 @@ pub fn start(versions: &Versions, args: Vec<OsString>) -> Result<i32, String> {
     // All failed, so it is not the versions: no screen, no memory. None is marked.
     for version in failed { let _ = fs::remove_file(versions.mark(version, Mark::Tried)); }
     last
-}
-
-fn tries(versions: &Versions, version: Version) -> u64 {
-    fs::metadata(versions.mark(version, Mark::Tried)).map_or(0, |m| m.len())
 }
 
 fn command(folder: &Path, args: &[OsString]) -> Command {

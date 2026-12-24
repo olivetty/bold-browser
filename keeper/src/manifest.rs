@@ -1,18 +1,23 @@
 //! The list of a version's files, with the SHA-256 of each. For a version that is downloaded it is signed: whoever has the
 //! server, or the way to it, still cannot give out a Bold that is not ours.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::versions::Version;
+use crate::versions::{PROGRAM, Version};
 
 /// The public half of the key that signs, in hexadecimal. Tests build with their own.
-const KEY: &str = match option_env!("BOLD_KEY") { Some(key) => key, None => include_str!("../key.pub") };
+const KEY: &str = match option_env!("BOLD_KEY") { Some(key) => key, None => OURS };
+#[cfg(not(target_os = "macos"))]
+const OURS: &str = include_str!("../key.pub");
+#[cfg(target_os = "macos")]
+const OURS: &str = include_str!("../key-mac.pub");
 
 const MOST_FILES: usize = 4000;
 const MOST_BYTES: u64 = 4 << 30;
@@ -69,13 +74,43 @@ impl Manifest {
             if !inside || file.path == "manifest.json" { return Err(format!("a file may not be at {:?}", file.path)) }
             if from_hex::<32>(&file.sha256).is_none() || file.sha256.bytes().any(|b| b.is_ascii_uppercase()) { return Err(format!("{} has no SHA-256", file.path)) }
         }
-        if !self.files.iter().any(|f| f.path == "bold" && f.run) { return Err("there is no Bold in it".into()) }
+        if !self.files.iter().any(|f| f.path == PROGRAM && f.run) { return Err("there is no Bold in it".into()) }
         Ok(())
     }
 
-    pub fn of(folder: &Path) -> Option<Manifest> {
-        serde_json::from_slice(&std::fs::read(folder.join("manifest.json")).ok()?).ok()
+    /// Lists what is in the folder of a version, and leaves the list there.
+    pub fn write(folder: &Path, version: &str) -> io::Result<(Manifest, Vec<u8>)> {
+        Version::read(version).ok_or_else(|| io::Error::other("a version is like 1.2.3"))?;
+        let mut all = Vec::new();
+        files(folder, "", &mut all)?;
+        let manifest = Manifest { version: version.into(), files: all };
+        let text = serde_json::to_vec_pretty(&manifest)?;
+        fs::write(folder.join("manifest.json"), &text)?;
+        Ok((manifest, text))
     }
+
+    pub fn of(folder: &Path) -> Option<Manifest> {
+        serde_json::from_slice(&fs::read(folder.join("manifest.json")).ok()?).ok()
+    }
+}
+
+fn files(folder: &Path, under: &str, all: &mut Vec<Item>) -> io::Result<()> {
+    let mut entries: Vec<_> = fs::read_dir(folder.join(under))?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let name = entry.file_name().into_string().map_err(|n| io::Error::other(format!("{n:?}")))?;
+        let path = if under.is_empty() { name } else { format!("{under}/{name}") };
+        let about = entry.metadata()?;
+        if about.is_dir() {
+            files(folder, &path, all)?;
+        } else if about.is_file() && path != "manifest.json" {
+            let (size, sha256) = copy(File::open(entry.path())?, io::sink())?;
+            all.push(Item { path, size, sha256, run: about.permissions().mode() & 0o111 != 0 });
+        } else if !about.is_file() {
+            return Err(io::Error::other(format!("{path} is neither a file nor a folder")));
+        }
+    }
+    Ok(())
 }
 
 /// Copies what `from` holds, and says how much it was and its SHA-256.
@@ -109,7 +144,7 @@ mod tests {
         let ours = hex(key.verifying_key().as_bytes());
         let read = |text: &str, key: &SigningKey| Manifest::signed_by(&ours, text.as_bytes(), &hex(&key.sign(text.as_bytes()).to_bytes())).map(|m| m.version);
         let sum = "a".repeat(64);
-        let list = |path: &str| format!(r#"{{"version":"1.0.0","files":[{{"path":"bold","size":1,"sha256":"{sum}","run":true}},{{"path":"{path}","size":1,"sha256":"{sum}"}}]}}"#);
+        let list = |path: &str| format!(r#"{{"version":"1.0.0","files":[{{"path":"{PROGRAM}","size":1,"sha256":"{sum}","run":true}},{{"path":"{path}","size":1,"sha256":"{sum}"}}]}}"#);
         assert_eq!(read(&list("locales/ro.pak"), &key), Ok("1.0.0".into()));
         assert!(read(&list("ok"), &SigningKey::from_bytes(&[8; 32])).is_err());
         let good = list("ok");
