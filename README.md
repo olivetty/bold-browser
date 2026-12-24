@@ -8,19 +8,20 @@ Built on Chromium. The tabs you leave go to sleep, ads are blocked, and an AI ag
 
 For Macs with Apple silicon: [the first start needs a few steps](#install). Linux comes next.
 
-**[boldbrowser.net](https://boldbrowser.net)** · [For agents](#what-you-see-and-what-your-agent-reads) · [Privacy](#no-account-no-statistics) · [Limits](#what-it-does-not-do-yet) · [Install](#install) · [Keys](#keys) · [How it is built](docs/ARCHITECTURE.md)
+**[boldbrowser.net](https://boldbrowser.net)** · [For agents](#what-you-see-and-what-your-agent-reads) · [Privacy](#no-account-no-statistics) · [Limits](#what-it-does-not-do-yet) · [Install](#install) · [Keys](#keys)
 
 ## Only the tab in front runs
 
 Leave a tab and it goes to sleep at once. Come back and it is where you left it. A tab that plays sound, or holds text you have not
 sent, stays awake.
 
-| | Bold | Chrome 159 | Brave |
+| | Bold | Chrome | Brave |
 |---|---|---|---|
-| Memory on YouTube's home page, after a minute (one run) | **352 MB** | 414 MB | 432 MB |
-| Speedometer 3.1, higher is better (three runs) | **43.6 – 45.1** | 44.5 – 45.3 | – |
+| Memory with 10 sites open, a minute later | **748 MB** | 1270 MB | 1330 MB |
+| Memory with 30 sites open, a minute later | **644 MB** | 2593 MB | 2412 MB |
+| Speedometer 3.1, higher is better | 53.9 | 54.3 | 52.1 |
 
-Measured on one Linux computer, in December 2026, with empty profiles and our own build of Chromium. The [journal](docs/JOURNAL.md) says how.
+The others keep all the sites awake and Bold lets them sleep: that is most of the difference. [How it was measured](#how-it-was-measured).
 
 ## What you see, and what your agent reads
 
@@ -193,10 +194,13 @@ their licences ask.
 
 On a Mac the keys are with `Cmd`, and its menu lists them: `Cmd` + `[` `]` back and forward, `Cmd` + `Y` the history.
 
-## More
+## How it was measured
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the files, the rules that are easy to break, the tests.
-- [docs/JOURNAL.md](docs/JOURNAL.md): what was decided and measured, and what was tried and left.
+On one Linux desktop (Intel Core Ultra 7, NVIDIA graphics), in December 2026: Bold 0.3.1, then called lector, with our own build of Chromium 158; Chrome 159; Brave 159.
+Each ran alone, with an empty profile, on a 1920 by 1080 screen of its own. Speedometer is the mean of three runs of 20 iterations, memory the mean of two runs, on real
+sites. None of it was measured on a Mac.
+
+## License
 
 Bold is under the [GNU AGPL 3.0](LICENSE). It stands on [Chromium](https://www.chromium.org) and
 [CEF](https://github.com/chromiumembedded/cef). Ads are blocked with [Brave's engine](https://github.com/brave/adblock-rust), the EasyList and
